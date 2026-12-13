@@ -1477,26 +1477,35 @@ def absorb(state: dict, field: str, text: str) -> dict | None:
     return {"type": field, "mode": "append", "text": text}
 
 
+def context_used(usage: dict) -> int | None:
+    if not isinstance(usage, dict):
+        return None
+
+    def pick(*keys: str) -> int:
+        for key in keys:
+            value = usage.get(key)
+            if isinstance(value, (int, float)):
+                return int(value)
+        return 0
+
+    incoming = pick("input_tokens")
+    outgoing = pick("output_tokens")
+    cached = pick("cache_read_input_tokens", "cache_read_tokens", "cached_input_tokens")
+    written = pick("cache_creation_input_tokens", "cache_creation_tokens")
+    if incoming or outgoing or cached or written:
+        return incoming + outgoing + cached + written
+    if isinstance(usage.get("total_tokens"), int):
+        return int(usage["total_tokens"])
+    return None
+
+
 def usage_total(obj: dict) -> int | None:
     usage = obj.get("usage") if isinstance(obj.get("usage"), dict) else None
     if usage is None and isinstance(obj.get("token_usage"), dict):
         usage = obj["token_usage"]
     if usage is None and isinstance(obj.get("stats"), dict):
         usage = obj["stats"]
-    if not isinstance(usage, dict):
-        return None
-    if isinstance(usage.get("total_tokens"), int):
-        return int(usage["total_tokens"])
-    total = 0
-    found = False
-    for key in (
-        "input_tokens", "output_tokens", "cache_read_input_tokens",
-        "cache_creation_input_tokens", "cached_input_tokens",
-    ):
-        if isinstance(usage.get(key), (int, float)):
-            found = True
-            total += int(usage[key])
-    return total if found else None
+    return context_used(usage) if isinstance(usage, dict) else None
 
 
 def tool_label(payload: dict) -> str:
@@ -1688,7 +1697,7 @@ def parse_antigravity(obj: dict, state: dict) -> list[dict]:
                 events.append({"type": "log", "text": f"{name}: {error['message']}"[:2000]})
         usage = step.get("usage") if isinstance(step.get("usage"), dict) else None
         if usage:
-            context = sum(int(usage.get(key) or 0) for key in ("input_tokens", "cache_read_tokens", "output_tokens"))
+            context = context_used(usage)
             if context:
                 state["official"] = context
                 events.append({"type": "usage_raw", "total": context})
@@ -1850,10 +1859,6 @@ def stream_process(agent: str, proc: subprocess.Popen, emit, tick, limit: int) -
             state["log"] = (state["log"] + event.get("text", "") + "\n")[-12000:]
         if event["type"] in ("thinking", "answer"):
             state["chars"] = len(state.get("thinking", "")) + len(state.get("answer", ""))
-            if state["chars"] - state["last_mark"] >= 400 and state.get("official") is None:
-                state["last_mark"] = state["chars"]
-                estimate = min(max(1, state["chars"] // 4), int(limit * 0.7))
-                emit_usage(agent, estimate, True, emit, limit)
         emit(event)
 
     while True:
@@ -1875,10 +1880,7 @@ def stream_process(agent: str, proc: subprocess.Popen, emit, tick, limit: int) -
             handle(event)
     proc.wait()
     CURRENT["proc"] = None
-    if state.get("official") is None and state["chars"]:
-        estimate = min(max(1, state["chars"] // 4), int(limit * 0.7))
-        emit_usage(agent, estimate, True, emit, limit)
-    elif state.get("official") is not None:
+    if state.get("official") is not None:
         emit_usage(agent, int(state["official"]), False, emit, limit)
     state["code"] = proc.returncode
     return state
@@ -2689,14 +2691,18 @@ def save_history(record: dict) -> None:
                 items = json.loads(HISTORY_INDEX.read_text(encoding="utf-8"))
             except json.JSONDecodeError:
                 items = []
-        items.insert(0, {
+        summary = {
             "id": record["id"],
             "ts": record["ts"],
             "prompt": record["prompt"],
             "mode": record["mode"],
             "ok": record["ok"],
             "label": record["label"],
-        })
+        }
+        if items and items[0].get("id") == record["id"]:
+            items[0] = summary
+        else:
+            items.insert(0, summary)
         extra = items[40:]
         items = items[:40]
         HISTORY_INDEX.write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -2718,6 +2724,7 @@ def remember(record: dict, event: dict) -> None:
     if event.get("type") == "done":
         record["ok"] = bool(event.get("ok"))
         record["label"] = event.get("label") or record["label"]
+        save_history(record)
         return
     agent = event.get("agent")
     if not agent:
@@ -2753,6 +2760,13 @@ def remember(record: dict, event: dict) -> None:
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+
+    def handle(self) -> None:
+        try:
+            self.connection.settimeout(None)
+        except OSError:
+            pass
+        super().handle()
 
     def log_message(self, fmt: str, *args) -> None:
         if args and str(args[1]).startswith("4"):
@@ -2944,8 +2958,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         if not prompt:
             prompt = "Use the attached screenshots as the reference."
-        if len(prompt) > 16000:
-            self.send_json(400, {"error": "That prompt is too long. Keep it under 16,000 characters."})
+        if len(prompt) > 100_000:
+            self.send_json(400, {"error": "That prompt is too long. Keep it under 100,000 characters."})
             return
         if not RUN_LOCK.acquire(blocking=False):
             self.send_json(409, {"error": "An agent is already running."})
@@ -2972,18 +2986,41 @@ class Handler(BaseHTTPRequestHandler):
             except OSError:
                 pass
 
+            write_lock = threading.Lock()
+
+            stop_ping = threading.Event()
+
+            def write_chunk(payload: bytes, keepalive: bool = False) -> None:
+                with write_lock:
+                    if keepalive and stop_ping.is_set():
+                        return
+                    chunk = f"{len(payload):X}\r\n".encode("ascii") + payload + b"\r\n"
+                    self.wfile.write(chunk)
+                    self.wfile.flush()
+
             def emit(event: dict) -> None:
                 remember(record, event)
-                payload = f"data: {json.dumps(event, ensure_ascii=False)}\n\n".encode("utf-8")
-                chunk = f"{len(payload):X}\r\n".encode("ascii") + payload + b"\r\n"
-                self.wfile.write(chunk)
-                self.wfile.flush()
+                write_chunk(f"data: {json.dumps(event, ensure_ascii=False)}\n\n".encode("utf-8"))
 
+            def ping() -> None:
+                while not stop_ping.wait(15):
+                    try:
+                        write_chunk(b": ping\n\n", keepalive=True)
+                    except OSError:
+                        break
+
+            def end_stream() -> None:
+                stop_ping.set()
+                with write_lock:
+                    self.wfile.write(b"0\r\n\r\n")
+                    self.wfile.flush()
+
+            threading.Thread(target=ping, daemon=True).start()
             try:
                 execute(mode, prompt, images, models, emit)
-                self.wfile.write(b"0\r\n\r\n")
-                self.wfile.flush()
+                end_stream()
             except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                stop_ping.set()
                 CANCEL.set()
                 kill_proc(CURRENT.get("proc"))
             except Exception as exc:
@@ -2991,10 +3028,9 @@ class Handler(BaseHTTPRequestHandler):
                 kill_proc(CURRENT.get("proc"))
                 try:
                     emit({"type": "done", "ok": False, "label": "The run stopped: " + str(exc)[:240]})
-                    self.wfile.write(b"0\r\n\r\n")
-                    self.wfile.flush()
+                    end_stream()
                 except OSError:
-                    pass
+                    stop_ping.set()
         finally:
             save_history(record)
             RUN_LOCK.release()

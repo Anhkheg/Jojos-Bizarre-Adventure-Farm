@@ -45,7 +45,7 @@ With 7 or more screenshots, a second model reads them first. It does not edit th
 
 The bar under the title is the prompt. It moves from preparing Studio through each model, the commit, and the push, and it stays full when the prompt is finished.
 
-Each model has its own usage bar. That bar is how much of the model's context this prompt has used. The panel under the bar is the live thinking, then the answer, the same way the chatbot shows its work.
+Each model has a context bar, the same idea as Claude's. It shows how much of that model's context window is left for this prompt, as a percentage. The panel under the bar is the live thinking, then the answer.
 
 When a model changes the place or `src/`, the dashboard commits that work on a branch named `agent/claude/...`, `agent/gpt/...`, or `agent/gemini/...`, merges it into `main`, and pushes `main` and that branch to the link you saved.
 

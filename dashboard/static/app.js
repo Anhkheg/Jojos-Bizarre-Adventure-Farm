@@ -71,7 +71,7 @@ function buildPanels() {
     node.querySelector(".usage-label").id = `${agent}-usage-label`;
     const track = node.querySelector(".usage .track");
     track.id = `${agent}-track`;
-    track.setAttribute("aria-label", `${NAMES[agent]} usage`);
+    track.setAttribute("aria-label", `${NAMES[agent]} context left`);
     track.querySelector(".fill").id = `${agent}-fill`;
     node.querySelector(".panel-body").id = `${agent}-body`;
     node.querySelector(".empty").id = `${agent}-empty`;
@@ -90,35 +90,30 @@ function buildPanels() {
   }
 }
 
-function formatTokens(value) {
-  const n = Math.max(0, Math.round(value || 0));
-  if (n >= 1000000) return `${(n / 1000000).toFixed(1).replace(/\.0$/, "")}m`;
-  if (n >= 1000) return `${(n / 1000).toFixed(1).replace(/\.0$/, "")}k`;
-  return String(n);
-}
-
-function usageText(agent, usage) {
-  const limit = (usage && usage.limit) || state.limits[agent];
+function contextLeft(usage) {
+  const limit = (usage && usage.limit) || 0;
   const total = usage ? usage.total : 0;
-  const tilde = usage && usage.estimated && total ? "~" : "";
-  return `${tilde}${formatTokens(total)} / ${formatTokens(limit)}`;
+  if (!limit) return 100;
+  const used = Math.min(100, (Math.max(0, total) / limit) * 100);
+  return Math.max(0, Math.round(100 - used));
 }
 
 function setUsage(agent, usage) {
   state.usage[agent] = usage;
-  const pct = usage.limit ? Math.min(100, (usage.total / usage.limit) * 100) : 0;
+  const left = contextLeft(usage);
   for (const prefix of ["", "rail-"]) {
     const fill = $(`${prefix}${agent}-fill`);
     const label = $(`${prefix}${agent}-usage-label`) || $(`${prefix}${agent}-label`);
     if (!fill) continue;
-    fill.style.width = `${pct}%`;
-    fill.classList.toggle("is-hot", pct >= 85);
-    fill.classList.toggle("is-warn", pct >= 65 && pct < 85);
+    fill.style.width = `${left}%`;
+    fill.classList.toggle("is-hot", left <= 15);
+    fill.classList.toggle("is-warn", left > 15 && left <= 35);
     const track = fill.parentElement;
     if (track && track.getAttribute("role") === "progressbar") {
-      track.setAttribute("aria-valuenow", String(Math.round(pct)));
+      track.setAttribute("aria-valuenow", String(left));
+      track.setAttribute("aria-label", `${NAMES[agent]} context left`);
     }
-    if (label) label.textContent = usageText(agent, usage);
+    if (label) label.textContent = `${left}% left`;
   }
 }
 
@@ -538,7 +533,9 @@ function onEvent(event) {
       if (!event.ok && (phase === "working" || phase === "waiting" || phase === "pushing")) setPhase(agent, "error");
     }
     for (const agent of BUILDERS) $(`model-${agent}`).disabled = !ready(state.status && state.status.agents[agent]);
+    clearCurrentPrompt();
     updateHint();
+    loadHistory();
     return;
   }
   const agent = event.agent;
@@ -580,7 +577,7 @@ function onEvent(event) {
     addNote(agent, event.text);
     setActivity(event.text);
   }
-  if (event.type === "usage") setUsage(agent, event);
+  if (event.type === "usage" && !event.estimated) setUsage(agent, event);
 }
 
 async function readStream(response) {
@@ -604,6 +601,47 @@ async function readStream(response) {
   }
 }
 
+function openViewer(image) {
+  const viewer = $("viewer");
+  const picture = $("viewer-image");
+  picture.onload = () => {
+    const maxW = window.innerWidth * 0.92;
+    const maxH = window.innerHeight * 0.86;
+    const fit = Math.min(maxW / picture.naturalWidth, maxH / picture.naturalHeight);
+    picture.style.width = `${Math.round(picture.naturalWidth * fit)}px`;
+    picture.style.height = `${Math.round(picture.naturalHeight * fit)}px`;
+  };
+  picture.alt = image.name || "Screenshot";
+  picture.src = image.data;
+  viewer.hidden = false;
+}
+
+function closeViewer() {
+  const picture = $("viewer-image");
+  $("viewer").hidden = true;
+  picture.removeAttribute("src");
+  picture.style.width = "";
+  picture.style.height = "";
+}
+
+function fitPrompt() {
+  const box = $("prompt");
+  const stage = $("stage");
+  box.style.height = "0px";
+  const needed = Math.max(box.scrollHeight, 52);
+  let height = needed;
+  if (stage && !stage.hidden && stage.clientHeight > 0) {
+    const composer = box.closest(".composer");
+    const chrome = composer.offsetHeight - box.offsetHeight;
+    let room = stage.clientHeight - chrome - 56 - 14;
+    if (needed > room) room = stage.clientHeight - chrome - 8;
+    if (room > 52) height = Math.min(needed, room);
+    stage.classList.toggle("is-compact", needed > 96);
+  }
+  box.style.height = `${height}px`;
+  box.style.overflowY = height < needed - 1 ? "auto" : "hidden";
+}
+
 function renderAttachments() {
   const box = $("attachments");
   box.replaceChildren();
@@ -611,20 +649,29 @@ function renderAttachments() {
   for (const image of state.images) {
     const item = document.createElement("div");
     item.className = "attachment";
+    const open = document.createElement("button");
+    open.type = "button";
+    open.className = "attachment-open";
+    open.setAttribute("aria-label", `Open ${image.name || "screenshot"}`);
     const picture = document.createElement("img");
     picture.src = image.data;
     picture.alt = image.name || "Screenshot";
+    open.append(picture);
+    open.addEventListener("click", () => openViewer(image));
     const remove = document.createElement("button");
     remove.type = "button";
+    remove.className = "attachment-remove";
     remove.textContent = "×";
     remove.setAttribute("aria-label", "Remove screenshot");
-    remove.addEventListener("click", () => {
+    remove.addEventListener("click", (event) => {
+      event.stopPropagation();
       state.images = state.images.filter((entry) => entry.id !== image.id);
       renderAttachments();
     });
-    item.append(picture, remove);
+    item.append(open, remove);
     box.append(item);
   }
+  fitPrompt();
 }
 
 function addImageFile(file) {
@@ -684,19 +731,40 @@ async function pasteFromClipboard() {
   }
 }
 
+function showCurrentPrompt(text, imageCount) {
+  $("current-prompt-text").textContent = text;
+  const note = $("current-prompt-note");
+  note.hidden = !imageCount;
+  note.textContent = imageCount === 1 ? "1 screenshot" : `${imageCount} screenshots`;
+  $("current-prompt").hidden = false;
+}
+
+function clearCurrentPrompt() {
+  $("current-prompt").hidden = true;
+  $("current-prompt-text").textContent = "";
+  $("current-prompt-note").hidden = true;
+}
+
 async function runPrompt() {
   const box = $("prompt");
   const text = box.value.trim();
-  if (state.running || blockReason()) return;
+  if (state.running) {
+    setActivity("This prompt is still running. Leave the next one in the box and press Enter when it finishes.");
+    return;
+  }
+  if (blockReason()) return;
   if (!text && state.images.length === 0) {
     setActivity("Write a prompt or paste a screenshot.");
     return;
   }
   const images = state.images.map((image) => ({ name: image.name, data: image.data }));
   const sentImages = state.images;
+  const shown = text || "Use the attached screenshots as the reference.";
+  showCurrentPrompt(shown, sentImages.length);
   box.value = "";
   state.images = [];
   renderAttachments();
+  fitPrompt();
   state.running = true;
   state.finished = false;
   state.grokUsed = false;
@@ -732,11 +800,13 @@ async function runPrompt() {
       } catch (error) {
         message = await response.text();
       }
+      clearCurrentPrompt();
       if (!box.value) box.value = text;
       if (!state.images.length) {
         state.images = sentImages;
         renderAttachments();
       }
+      fitPrompt();
       onEvent({ type: "done", ok: false, label: message });
       return;
     }
@@ -809,22 +879,51 @@ function wire() {
     if (!items) return;
     if (takeClipboardImages(items)) event.preventDefault();
   });
+  $("prompt").addEventListener("input", fitPrompt);
   $("prompt").addEventListener("keydown", (event) => {
     if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
       event.preventDefault();
       runPrompt();
     }
   });
+  const drop = $("composer-box");
+  drop.addEventListener("dragover", (event) => {
+    event.preventDefault();
+    drop.classList.add("is-drop");
+  });
+  drop.addEventListener("dragleave", (event) => {
+    if (!drop.contains(event.relatedTarget)) drop.classList.remove("is-drop");
+  });
+  drop.addEventListener("drop", (event) => {
+    event.preventDefault();
+    drop.classList.remove("is-drop");
+    const files = event.dataTransfer && event.dataTransfer.files;
+    if (!files || !files.length) {
+      setActivity("Drop a screenshot onto the prompt.");
+      return;
+    }
+    for (const file of files) addImageFile(file);
+  });
+  $("viewer").addEventListener("click", (event) => {
+    if (event.target === $("viewer") || event.target === $("viewer-close")) closeViewer();
+  });
+  window.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !$("viewer").hidden) closeViewer();
+  });
+  window.addEventListener("resize", fitPrompt);
   document.querySelectorAll("[data-chip]").forEach((button) => {
     button.addEventListener("click", () => {
       $("prompt").value = button.dataset.chip;
       $("prompt").focus();
+      fitPrompt();
     });
   });
+  fitPrompt();
   $("enter").addEventListener("click", () => {
     state.dismissedGate = true;
     showWork();
     renderView();
+    fitPrompt();
   });
   $("refresh").addEventListener("click", async () => {
     $("refresh").disabled = true;

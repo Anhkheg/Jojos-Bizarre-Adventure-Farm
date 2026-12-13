@@ -47,7 +47,7 @@
               <input type="radio" name="mode" value="claude">
               <span class="choice-copy">
                 <span class="choice-name"><i class="agent-dot claude"></i>Claude<span class="plan" id="claude-plan"></span></span>
-                <span class="mini-usage"><span class="mono" id="rail-claude-label">0 / 200k</span><span class="track"><span class="fill" id="rail-claude-fill"></span></span></span>
+                <span class="mini-usage"><span class="mono" id="rail-claude-label">100% left</span><span class="track"><span class="fill" id="rail-claude-fill"></span></span></span>
               </span>
             </label>
             <label class="model-field"><span class="sr-only">Claude model</span><select id="model-claude" class="model-select" disabled><option>Checking</option></select></label>
@@ -57,7 +57,7 @@
               <input type="radio" name="mode" value="gpt">
               <span class="choice-copy">
                 <span class="choice-name"><i class="agent-dot gpt"></i>ChatGPT<span class="plan" id="gpt-plan"></span></span>
-                <span class="mini-usage"><span class="mono" id="rail-gpt-label">0 / 272k</span><span class="track"><span class="fill" id="rail-gpt-fill"></span></span></span>
+                <span class="mini-usage"><span class="mono" id="rail-gpt-label">100% left</span><span class="track"><span class="fill" id="rail-gpt-fill"></span></span></span>
               </span>
             </label>
             <label class="model-field"><span class="sr-only">ChatGPT model</span><select id="model-gpt" class="model-select" disabled><option>Checking</option></select></label>
@@ -67,7 +67,7 @@
               <input type="radio" name="mode" value="gemini">
               <span class="choice-copy">
                 <span class="choice-name"><i class="agent-dot gemini"></i>Gemini<span class="plan" id="gemini-plan"></span></span>
-                <span class="mini-usage"><span class="mono" id="rail-gemini-label">0 / 1m</span><span class="track"><span class="fill" id="rail-gemini-fill"></span></span></span>
+                <span class="mini-usage"><span class="mono" id="rail-gemini-label">100% left</span><span class="track"><span class="fill" id="rail-gemini-fill"></span></span></span>
               </span>
             </label>
             <label class="model-field"><span class="sr-only">Gemini model</span><select id="model-gemini" class="model-select" disabled><option>Checking</option></select></label>
@@ -80,6 +80,12 @@
         <p class="meta fixer"><i class="agent-dot grok"></i><span id="grok-line">Grok · checking</span></p>
         <p class="meta" id="problems-line">No problems so far</p>
         <button type="button" id="open-problems" class="text-btn">Open problems folder</button>
+      </section>
+
+      <section class="filter-block current-prompt-block" id="current-prompt" hidden>
+        <h2 class="eyebrow">This prompt</h2>
+        <p class="current-prompt" id="current-prompt-text"></p>
+        <p class="meta" id="current-prompt-note" hidden></p>
       </section>
 
       <section class="filter-block">
@@ -192,7 +198,7 @@
             <div class="composer-box" id="composer-box">
               <div id="attachments" class="attachments" hidden></div>
               <label class="sr-only" for="prompt">Prompt</label>
-              <textarea id="prompt" rows="3" maxlength="16000" placeholder="Describe the change. Ctrl+V pastes a screenshot. Enter sends it."></textarea>
+              <textarea id="prompt" rows="1" maxlength="100000" placeholder="Describe the change. Drop or paste a screenshot. Enter sends it."></textarea>
               <div class="composer-bar">
                 <div>
                   <p id="hint"></p>
@@ -232,7 +238,7 @@
         <span class="phase-pill">Idle</span>
       </header>
       <div class="usage">
-        <div class="usage-row"><span class="eyebrow">Usage</span><span class="mono usage-label">0</span></div>
+        <div class="usage-row"><span class="eyebrow">Context</span><span class="mono usage-label">100% left</span></div>
         <div class="track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="fill"></div></div>
       </div>
       <div class="panel-body">
@@ -254,6 +260,10 @@
     </article>
   </template>
 
+  <div id="viewer" class="viewer" hidden>
+    <button type="button" id="viewer-close" class="viewer-close">Close</button>
+    <img id="viewer-image" alt="">
+  </div>
   <p id="live" class="sr-only" aria-live="polite"></p>
   <script src="/app.js"></script>
 </body>
