@@ -30,9 +30,9 @@ local function billboard(adornee: BasePart, text: string, color: Color3, size: U
 	local gui = Instance.new("BillboardGui")
 	gui.Name = "Sign"
 	gui.Size = size
-	gui.StudsOffset = Vector3.new(0, offset, 0)
+	gui.StudsOffsetWorldSpace = Vector3.new(0, offset, 0)
 	gui.AlwaysOnTop = false
-	gui.MaxDistance = 250
+	gui.MaxDistance = 155
 	gui.LightInfluence = 0
 	local label = Instance.new("TextLabel")
 	label.Name = "Label"
@@ -55,7 +55,7 @@ end
 
 function WorldBuilder.setupLighting()
 	-- Warm dusk sky with purple/pink haze, like the anime's bold palette.
-	Lighting.ClockTime = 17.6
+	Lighting.ClockTime = 18.28
 	Lighting.Brightness = 2
 	Lighting.Ambient = Color3.fromRGB(90, 70, 120)
 	Lighting.OutdoorAmbient = Color3.fromRGB(140, 110, 170)
@@ -63,8 +63,8 @@ function WorldBuilder.setupLighting()
 	Lighting.EnvironmentDiffuseScale = 0.5
 	Lighting.EnvironmentSpecularScale = 0.5
 
-	if not Lighting:FindFirstChildOfClass("Atmosphere") then
-		local atmo = Instance.new("Atmosphere")
+	do
+		local atmo = Lighting:FindFirstChildOfClass("Atmosphere") or Instance.new("Atmosphere")
 		atmo.Density = 0.32
 		atmo.Offset = 0.2
 		atmo.Color = Color3.fromRGB(220, 140, 200)
@@ -73,11 +73,11 @@ function WorldBuilder.setupLighting()
 		atmo.Haze = 1.4
 		atmo.Parent = Lighting
 	end
-	if not Lighting:FindFirstChildOfClass("BloomEffect") then
-		local bloom = Instance.new("BloomEffect")
-		bloom.Intensity = 0.6
-		bloom.Size = 28
-		bloom.Threshold = 1.6
+	do
+		local bloom = Lighting:FindFirstChildOfClass("BloomEffect") or Instance.new("BloomEffect")
+		bloom.Intensity = 0.35
+		bloom.Size = 21
+		bloom.Threshold = 1.9
 		bloom.Parent = Lighting
 	end
 	if not Lighting:FindFirstChildOfClass("ColorCorrectionEffect") then
@@ -215,7 +215,10 @@ local function buildSkyline(map: Folder)
 	local function ring(radius: number, count: number, minH: number, maxH: number)
 		for i = 1, count do
 			local angle = (i / count) * math.pi * 2 + rng:NextNumber(-0.04, 0.04)
-			local pos = Vector3.new(math.cos(angle) * radius, 0, math.sin(angle) * radius)
+			-- Wrap the rectangular road grid without cutting across its corners.
+			local dx, dz = math.cos(angle), math.sin(angle)
+			local distance = radius / math.max(math.abs(dx), math.abs(dz))
+			local pos = Vector3.new(dx * distance, 0, dz * distance)
 			local cf = CFrame.lookAt(pos, Vector3.zero)
 			buildBuilding(
 				skyline,
@@ -227,8 +230,8 @@ local function buildSkyline(map: Folder)
 			)
 		end
 	end
-	ring(255, 36, 50, 120)
-	ring(320, 30, 110, 230)
+	ring(246, 42, 42, 96)
+	ring(308, 38, 105, 202)
 end
 
 local function buildStreetLights(map: Folder)
@@ -334,7 +337,7 @@ local function buildPlaza(map: Folder)
 		Color = Color3.fromRGB(80, 230, 120),
 		Material = Enum.Material.Neon,
 	}, plaza)
-	billboard(sellPad, "SELL", Color3.fromRGB(120, 255, 150), UDim2.fromOffset(200, 60), 6)
+	billboard(sellPad, "SELL", Color3.fromRGB(120, 255, 150), UDim2.fromScale(10, 3), 8)
 
 	local plazaSign = part({
 		Name = "PlazaSignAnchor",
@@ -343,7 +346,7 @@ local function buildPlaza(map: Folder)
 		Transparency = 1,
 		CanCollide = false,
 	}, plaza)
-	billboard(plazaSign, "PLAZA", C.PlotTrim, UDim2.fromOffset(260, 70), 12)
+	billboard(plazaSign, "PLAZA", C.PlotTrim, UDim2.fromScale(16, 3.5), 12)
 
 	plaza.Parent = map
 end
@@ -454,7 +457,7 @@ local function buildPlot(plots: Folder, index: number)
 	for _, side in { -1, 1 } do
 		for row = 1, Config.PADS_PER_SIDE do
 			padIndex += 1
-			local x = side * 18
+			local x = side * 23
 			local z = -18 + (row - 1) * 12
 			local pad = Instance.new("Model")
 			pad.Name = "StandPad" .. padIndex
@@ -463,14 +466,14 @@ local function buildPlot(plots: Folder, index: number)
 
 			local base = part({
 				Name = "Base",
-				Size = Vector3.new(14, 1.2, 9),
-				CFrame = at(x, 1.6, z),
+				Size = Vector3.new(23, 1.2, 8),
+				CFrame = at(side * 16.5, 1.6, z),
 				Color = C.PadBase,
 			}, pad)
 			part({
 				Name = "Edge",
-				Size = Vector3.new(14.4, 0.25, 9.4),
-				CFrame = at(x, 2.15, z),
+				Size = Vector3.new(23.25, 0.16, 8.3),
+				CFrame = at(side * 16.5, 2.06, z),
 				Color = accent,
 				Material = Enum.Material.Neon,
 				CanCollide = false,
@@ -525,7 +528,7 @@ local function buildPlot(plots: Folder, index: number)
 		Transparency = 1,
 		CanCollide = false,
 	}, plot)
-	local label = billboard(signPost, "Unclaimed Plot", Color3.fromRGB(255, 255, 255), UDim2.fromOffset(300, 60), 6)
+	local label = billboard(signPost, "Unclaimed Plot", Color3.fromRGB(255, 255, 255), UDim2.fromScale(23, 3.5), 10)
 	label.Name = "OwnerLabel"
 
 	plot.Parent = plots
@@ -534,9 +537,8 @@ end
 ------------------------------------------------------------------ entry point
 
 function WorldBuilder.build()
-	WorldBuilder.setupLighting()
-
 	if not Workspace:FindFirstChild("Map") then
+		WorldBuilder.setupLighting()
 		local map = Instance.new("Folder")
 		map.Name = "Map"
 		buildGroundAndRoads(map)
@@ -556,12 +558,6 @@ function WorldBuilder.build()
 		if not plots:FindFirstChild("Plot" .. i) then
 			buildPlot(plots, i)
 		end
-	end
-
-	-- Remove the default baseplate if it is still there.
-	local baseplate = Workspace:FindFirstChild("Baseplate")
-	if baseplate and baseplate:IsA("BasePart") then
-		baseplate:Destroy()
 	end
 
 	return plots
