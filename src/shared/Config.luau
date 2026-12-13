@@ -53,8 +53,8 @@ Config.Colors = {
 	Aisle = P.Ink,
 	Chevron = P.Cyan,
 	PadBase = P.InkDeep,
-	PlazaFloor = P.HotPink, -- checkerboard: hot pink / gold
-	PlazaTile = P.Gold,
+	PlazaFloor = P.RoyalViolet:Lerp(P.GothCrimson, 0.38),
+	PlazaTile = P.Gold:Lerp(P.Marble, 0.5),
 	PlazaTrim = P.Gold,
 	Building = { P.Marble, P.Sandstone, P.Marble, P.Sandstone }, -- colosseum
 	Window = { P.GoldBright, P.HotPink, P.Cyan, P.Lavender },
@@ -72,6 +72,9 @@ Config.UI = {
 	Text = P.GoldBright,
 	TextStroke = P.Ink,
 	Panel = P.InkDeep,
+	Highlight = P.OffWhite:Lerp(P.GoldBright, 0.25),
+	Bronze = P.Gold:Lerp(P.GothCrimson, 0.38),
+	Menu = { Inventory = P.Indigo, Shop = P.GothCrimson, Store = P.Teal },
 	Buttons = { Sell = P.Charcoal, Home = P.GothCrimson, Plaza = P.Indigo },
 }
 

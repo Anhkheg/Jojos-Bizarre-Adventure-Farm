@@ -74,6 +74,13 @@ local function targetCFrame(player: Player, target: string): CFrame?
 			return spawnPart.CFrame
 		end
 	elseif target == "Plaza" then
+		-- Use the entrance marker so the scoreboard and shop signs stay in view.
+		local map = workspace:FindFirstChild("Map")
+		local plaza = map and map:FindFirstChild("Plaza")
+		local arrival = plaza and plaza:FindFirstChild("PlazaSpawn")
+		if arrival and arrival:IsA("SpawnLocation") then
+			return arrival.CFrame
+		end
 		return Config.PLAZA_CFRAME * CFrame.new(0, 3, 8)
 	elseif target == "Sell" then
 		return Config.SELL_CFRAME * CFrame.new(0, 1.6, 3)
