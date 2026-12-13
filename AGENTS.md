@@ -1,6 +1,6 @@
 # One Studio, one place
 
-The dashboard sends each prompt to Claude, ChatGPT, or Gemini, or to all three in that order. Each one builds the whole request: world, UI, and scripts. Grok only troubleshoots when something fails.
+The dashboard sends each prompt to Claude, ChatGPT, or Gemini, or to all three in that order. Each one builds the whole request: world, UI, and scripts. Grok only reads their thinking and flags anything suspicious. Grok does not build the prompt.
 
 Where the work goes:
 

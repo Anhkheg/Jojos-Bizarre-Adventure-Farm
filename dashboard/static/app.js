@@ -9,7 +9,7 @@ const MODE_AGENTS = {
 };
 const MODE_NAMES = { all: "All three", claude: "Claude", gpt: "ChatGPT", gemini: "Gemini" };
 const HINTS = {
-  all: "Claude builds first, then ChatGPT and Gemini finish and fix what is missing. Any that is not ready is skipped.",
+  all: "If the prompt names an agent that is on, that agent goes first. Otherwise the best fit goes first, then the others that are on.",
   claude: "Claude builds the whole request: world, UI, and scripts.",
   gpt: "ChatGPT builds the whole request: world, UI, and scripts.",
   gemini: "Gemini builds the whole request: world, UI, and scripts.",
@@ -18,7 +18,7 @@ const PANEL_TEXT = {
   claude: { step: "01", role: "Builds", empty: "Claude's thinking and answer show up here." },
   gpt: { step: "02", role: "Builds", empty: "ChatGPT's thinking and answer show up here." },
   gemini: { step: "03", role: "Builds", empty: "Gemini's thinking and answer show up here." },
-  grok: { step: "fix", role: "Troubleshooter", empty: "Grok shows up here only when something fails." },
+  grok: { step: "check", role: "Flags issues", empty: "After a builder runs, Grok reads its thinking and flags anything suspicious. Grok does not build the prompt." },
 };
 const PLAN_NAMES = {
   pro: "Pro", max: "Max", plus: "Plus", team: "Team", enterprise: "Enterprise", free: "Free",
@@ -45,6 +45,7 @@ const state = {
   finished: false,
   grokUsed: false,
   relayAgent: "",
+  off: loadOff(),
   limits: { claude: 200000, gpt: 272000, gemini: 1000000, grok: 200000 },
   models: {},
   usage: {},
@@ -68,11 +69,6 @@ function buildPanels() {
     node.querySelector(".panel-role").textContent = text.role;
     node.querySelector(".model").id = `${agent}-model`;
     node.querySelector(".phase-pill").id = `${agent}-phase`;
-    node.querySelector(".usage-label").id = `${agent}-usage-label`;
-    const track = node.querySelector(".usage .track");
-    track.id = `${agent}-track`;
-    track.setAttribute("aria-label", `${NAMES[agent]} context left`);
-    track.querySelector(".fill").id = `${agent}-fill`;
     node.querySelector(".panel-body").id = `${agent}-body`;
     node.querySelector(".empty").id = `${agent}-empty`;
     node.querySelector(".empty .serif").textContent = text.empty;
@@ -90,43 +86,35 @@ function buildPanels() {
   }
 }
 
-function contextLeft(usage) {
-  const limit = (usage && usage.limit) || 0;
-  const total = usage ? usage.total : 0;
-  if (!limit) return 100;
-  const used = Math.min(100, (Math.max(0, total) / limit) * 100);
-  return Math.max(0, Math.round(100 - used));
-}
-
-function setUsage(agent, usage) {
-  state.usage[agent] = usage;
-  const left = contextLeft(usage);
-  for (const prefix of ["", "rail-"]) {
-    const fill = $(`${prefix}${agent}-fill`);
-    const label = $(`${prefix}${agent}-usage-label`) || $(`${prefix}${agent}-label`);
-    if (!fill) continue;
-    fill.style.width = `${left}%`;
-    fill.classList.toggle("is-hot", left <= 15);
-    fill.classList.toggle("is-warn", left > 15 && left <= 35);
-    const track = fill.parentElement;
-    if (track && track.getAttribute("role") === "progressbar") {
-      track.setAttribute("aria-valuenow", String(left));
-      track.setAttribute("aria-label", `${NAMES[agent]} context left`);
-    }
-    if (label) label.textContent = `${left}% left`;
-  }
-}
-
-function modelLimit(agent) {
-  const info = state.status && state.status.agents[agent];
-  const chosen = state.models[agent];
-  const entry = info && (info.models || []).find((model) => model.id === chosen);
-  return (entry && entry.limit) || state.limits[agent];
-}
-
-function zeroUsage() {
+function renderQuotas(status) {
   for (const agent of AGENTS) {
-    setUsage(agent, { total: 0, limit: modelLimit(agent), estimated: false });
+    const node = $(agent === "grok" ? "grok-quota" : `rail-${agent}-quota`);
+    const info = status.agents && status.agents[agent];
+    if (!node || !info) continue;
+    const quota = info.quota || {};
+    const windows = quota.windows || [];
+    node.classList.remove("is-warn", "is-hot");
+    if (!info.signedIn) {
+      node.textContent = "";
+      continue;
+    }
+    if (!windows.length) {
+      node.textContent = quota.note || "Checking limits";
+      continue;
+    }
+    const worst = Math.min(...windows.map((window) => Number(window.left) || 0));
+    node.classList.toggle("is-hot", worst <= 5);
+    node.classList.toggle("is-warn", worst > 5 && worst <= 20);
+    node.textContent = windows.map((window) => {
+      let line = `${window.label} ${window.left}% left`;
+      if (window.resets) {
+        const date = new Date(window.resets);
+        if (!Number.isNaN(date.getTime())) {
+          line += ` · resets ${date.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`;
+        }
+      }
+      return line;
+    }).join("\n");
   }
 }
 
@@ -158,17 +146,38 @@ function ready(info) {
   return Boolean(info && info.installed && info.signedIn);
 }
 
-function needsSignIn(status) {
-  if (!status) return true;
-  return AGENTS.some((id) => {
-    const info = status.agents[id];
-    return info && info.installed && !info.signedIn && !info.unknown;
-  });
+function loadOff() {
+  const off = { claude: false, gpt: false, gemini: false };
+  try {
+    const saved = JSON.parse(localStorage.getItem("agents-off") || "[]");
+    for (const agent of BUILDERS) if (saved.includes(agent)) off[agent] = true;
+  } catch (error) {
+    return off;
+  }
+  return off;
+}
+
+function saveOff() {
+  localStorage.setItem("agents-off", JSON.stringify(BUILDERS.filter((agent) => state.off[agent])));
+}
+
+function signedBuilders(status) {
+  if (!status) return [];
+  return BUILDERS.filter((agent) => ready(status.agents[agent]));
+}
+
+function enabledBuilders(status) {
+  return signedBuilders(status).filter((agent) => !state.off[agent]);
+}
+
+function missingBuilders(status) {
+  return BUILDERS.filter((agent) => !ready(status && status.agents[agent]));
 }
 
 function holdGate(status) {
   if (!status || status.phase !== "ready") return true;
-  if (needsSignIn(status)) return true;
+  if (signedBuilders(status).length < 2) return true;
+  if (missingBuilders(status).some((agent) => !state.off[agent])) return true;
   return !state.dismissedGate;
 }
 
@@ -220,18 +229,16 @@ function applyModels(status) {
       select.replaceChildren(...models.map((model) => new Option(model.label, model.id)));
     }
     select.value = chosen;
-    select.disabled = state.running;
+    select.disabled = state.running || state.off[agent];
     select.title = info.plan ? `Models on your ${planName(info.plan)} plan` : "Models for this account";
-    if (!state.running && !state.finished) {
-      setUsage(agent, { total: 0, limit: modelLimit(agent), estimated: false });
-    }
   }
 }
 
 function applyModes(status) {
+  const enabled = enabledBuilders(status);
   const flags = {};
-  for (const agent of BUILDERS) flags[agent] = ready(status.agents[agent]);
-  flags.all = BUILDERS.some((agent) => flags[agent]);
+  for (const agent of BUILDERS) flags[agent] = enabled.includes(agent);
+  flags.all = enabled.length >= 2;
   for (const input of document.querySelectorAll('input[name="mode"]')) {
     input.disabled = state.running || !flags[input.value];
   }
@@ -240,17 +247,41 @@ function applyModes(status) {
     if (input && !input.disabled) input.checked = true;
     state.mode = mode();
   }
+  const name = $("all-name");
+  if (name) name.textContent = enabled.length === 3 ? "All three" : "Both that are on";
+  const role = $("all-role");
+  if (role) {
+    role.textContent = enabled.length === 3
+      ? "Best fit first, unless the prompt names one"
+      : enabled.length
+        ? `${enabled.map((agent) => NAMES[agent]).join(" and ")} are on`
+        : "Two agents have to be on";
+  }
+  for (const agent of BUILDERS) {
+    const button = $(`off-${agent}`);
+    const wrap = button && button.closest(".choice-wrap");
+    if (!button) continue;
+    button.textContent = state.off[agent] ? "Turn on" : "Turn off";
+    button.setAttribute("aria-pressed", String(state.off[agent]));
+    button.disabled = state.running;
+    if (wrap) wrap.classList.toggle("is-off", state.off[agent]);
+  }
   updateHint();
 }
 
 function updateHint() {
   state.mode = mode();
-  $("hint").textContent = HINTS[state.mode] || "";
+  const off = BUILDERS.filter((agent) => state.off[agent]).map((agent) => NAMES[agent]);
+  const hint = HINTS[state.mode] || "";
+  $("hint").textContent = state.mode === "all" && off.length
+    ? `${off.join(" and ")} ${off.length === 1 ? "is" : "are"} off. ${hint}`
+    : hint;
   const status = state.status;
   for (const agent of AGENTS) {
     const panel = $(`panel-${agent}`);
     if (!panel) continue;
     let show = agent === "grok" ? state.grokUsed : MODE_AGENTS[state.mode].includes(agent);
+    if (show && agent !== "grok" && state.off[agent]) show = false;
     if (show && agent !== "grok" && state.mode === "all" && status && !ready(status.agents[agent]) && !state.running && !state.finished) {
       show = false;
     }
@@ -261,14 +292,21 @@ function updateHint() {
   $("block-reason").hidden = !reason;
   $("block-reason").textContent = reason;
   $("run").disabled = state.running || Boolean(reason);
+  for (const id of ["ask-grok", "ask-grok-run"]) {
+    const button = $(id);
+    if (button) button.disabled = state.running;
+  }
 }
 
 function blockReason() {
   if (state.running) return "";
   const status = state.status;
   if (!status || status.phase !== "ready") return "Still checking this PC.";
-  const selected = MODE_AGENTS[mode()];
+  const selected = MODE_AGENTS[mode()].filter((agent) => !state.off[agent]);
   const usable = selected.filter((agent) => ready(status.agents[agent]));
+  if (mode() === "all" && signedBuilders(status).length < 2) {
+    return "Install and sign in to two of Claude, ChatGPT, and Gemini. One can stay off.";
+  }
   if (!usable.length) {
     const info = status.agents[selected[0]];
     if (selected.length > 1) return "Install and sign in to Claude, ChatGPT, or Gemini first.";
@@ -317,8 +355,15 @@ function gateDetail(info) {
   return info.detail || "Installed, signed out";
 }
 
+function missingReason(info) {
+  if (!info || info.detail === "Checking this PC") return "is still being checked";
+  if (!info.installed) return "is not installed";
+  if (info.unknown) return "could not be checked";
+  if (!info.signedIn) return "is signed out";
+  return "is off";
+}
+
 function applyGate(status) {
-  let blocked = false;
   for (const agent of AGENTS) {
     const info = status.agents[agent];
     const card = $(`gate-${agent}`);
@@ -331,16 +376,49 @@ function applyGate(status) {
     card.classList.toggle("is-active", Boolean(info && (info.login === "running" || info.login === "queued")));
     const canLogin = info && info.installed && !info.signedIn && !info.unknown && info.login !== "running" && info.login !== "queued";
     button.hidden = !canLogin;
-    if (info && info.installed && !info.signedIn && !info.unknown) blocked = true;
   }
-  const anyBuilder = BUILDERS.some((agent) => ready(status.agents[agent]));
-  $("enter").disabled = blocked || !anyBuilder || status.phase !== "ready";
-  if (blocked) {
-    $("gate-title").textContent = "Sign in on this PC";
-    $("gate-lede").textContent = "The dashboard looks for Claude, ChatGPT, Gemini, and Grok. A window opens only when a program is already installed and signed out.";
-  } else if (anyBuilder && status.phase === "ready") {
+  if (status.phase !== "ready") {
+    $("gate-choice").hidden = true;
+    $("enter").hidden = false;
+    $("enter").disabled = true;
+    return;
+  }
+  const signed = signedBuilders(status);
+  const missing = missingBuilders(status);
+  const undecided = missing.filter((agent) => !state.off[agent]);
+  const choice = $("gate-choice");
+  const asking = signed.length === 2 && undecided.length === 1;
+  choice.hidden = !asking;
+  $("enter").hidden = asking;
+  $("enter").disabled = signed.length < 2 || undecided.length > 0;
+  if (signed.length < 2) {
+    const names = missing.map((agent) => NAMES[agent]).join(" and ");
+    $("gate-title").textContent = "Two agents are required";
+    $("gate-lede").textContent = `${names} still ${missing.length === 1 ? "needs" : "need"} the desktop app installed and signed in. Claude, ChatGPT, and Gemini can leave one out, but the other two have to be ready.`;
+  } else if (asking) {
+    const agent = undecided[0];
+    const info = status.agents[agent];
+    const others = signed.map((id) => NAMES[id]).join(" and ");
+    $("gate-title").textContent = `${NAMES[agent]} ${missingReason(info)}`;
+    $("gate-lede").textContent = `Continue with ${others}, or install ${NAMES[agent]} and sign in. ${others} still have to stay installed and signed in.`;
+    if (!info || !info.installed) {
+      $("gate-choice-text").textContent = (info && info.hint) || `Install ${NAMES[agent]}, then press Check again.`;
+    } else if (info.unknown) {
+      $("gate-choice-text").textContent = "Could not check this one. Press Check again.";
+    } else {
+      $("gate-choice-text").textContent = `A sign-in window opens for ${NAMES[agent]}. Finish that, or continue without it.`;
+    }
+    const fix = $("gate-fix");
+    fix.textContent = info && info.installed && !info.unknown ? `Sign in to ${NAMES[agent]}` : "Check again";
+    fix.dataset.agent = agent;
+    $("gate-continue").textContent = `Continue with ${others}`;
+    $("gate-continue").dataset.agent = agent;
+  } else if (status.phase === "ready") {
+    const off = BUILDERS.filter((agent) => state.off[agent]).map((agent) => NAMES[agent]);
     $("gate-title").textContent = "Ready on this PC";
-    $("gate-lede").textContent = "Claude, ChatGPT, Gemini, and Grok were checked. Open the workspace to send a prompt.";
+    $("gate-lede").textContent = off.length
+      ? `${off.join(" and ")} ${off.length === 1 ? "is" : "are"} off. The other agents are signed in. Open the workspace to send a prompt.`
+      : "Claude, ChatGPT, and Gemini were checked. Open the workspace to send a prompt.";
   }
 }
 
@@ -350,7 +428,7 @@ function applyFixer(status) {
   if (info && info.detail !== "Checking this PC") {
     if (!info.installed) text = "Grok is not installed, so failures are only written down.";
     else if (!info.signedIn) text = "Grok is signed out, so failures are only written down.";
-    else text = `Grok · ${info.defaultModel || "auto"} · ready to fix problems`;
+    else text = `Grok · ${info.defaultModel || "auto"} · checks thinking only`;
   }
   $("grok-line").textContent = text;
   const problems = status.problems || { count: 0, latest: "" };
@@ -386,7 +464,7 @@ function applyRojo(status) {
 
 function applyStatus(status) {
   state.status = status;
-  if (status.limits) state.limits = { ...state.limits, ...status.limits };
+  renderQuotas(status);
   const placeCount = status.place ? status.place.count || 1 : 0;
   const place = !status.place
     ? "No place file yet"
@@ -533,7 +611,7 @@ function onEvent(event) {
       const phase = $(`${agent}-phase`).dataset.phase;
       if (!event.ok && (phase === "working" || phase === "waiting" || phase === "pushing")) setPhase(agent, "error");
     }
-    for (const agent of BUILDERS) $(`model-${agent}`).disabled = !ready(state.status && state.status.agents[agent]);
+    for (const agent of BUILDERS) $(`model-${agent}`).disabled = state.off[agent] || !ready(state.status && state.status.agents[agent]);
     clearCurrentPrompt();
     updateHint();
     loadHistory();
@@ -578,7 +656,6 @@ function onEvent(event) {
     addNote(agent, event.text);
     setActivity(event.text);
   }
-  if (event.type === "usage" && !event.estimated) setUsage(agent, event);
 }
 
 async function readStream(response) {
@@ -625,22 +702,27 @@ function closeViewer() {
   picture.style.height = "";
 }
 
+function canScroll(element, delta) {
+  if (!element || element.scrollHeight <= element.clientHeight + 1) return false;
+  if (delta < 0) return element.scrollTop > 0;
+  return element.scrollTop + element.clientHeight < element.scrollHeight - 1;
+}
+
 function fitPrompt() {
   const box = $("prompt");
   const stage = $("stage");
   box.style.height = "0px";
-  const needed = Math.max(box.scrollHeight, 52);
+  const needed = Math.max(box.scrollHeight, 72);
   let height = needed;
   if (stage && !stage.hidden && stage.clientHeight > 0) {
     const composer = box.closest(".composer");
     const chrome = composer.offsetHeight - box.offsetHeight;
-    let room = stage.clientHeight - chrome - 56 - 14;
-    if (needed > room) room = stage.clientHeight - chrome - 8;
-    if (room > 52) height = Math.min(needed, room);
+    const room = Math.max(96, stage.clientHeight - chrome - 240 - 14);
+    height = Math.min(needed, room);
     stage.classList.toggle("is-compact", needed > 96);
   }
   box.style.height = `${height}px`;
-  box.style.overflowY = height < needed - 1 ? "auto" : "hidden";
+  box.style.overflowY = "scroll";
 }
 
 function renderAttachments() {
@@ -777,7 +859,6 @@ async function runPrompt() {
   $("stop").hidden = false;
   setActivity("");
   setProgress(0.01, "Starting", false);
-  zeroUsage();
   for (const agent of AGENTS) resetPanel(agent);
   for (const agent of BUILDERS) $(`model-${agent}`).disabled = true;
   updateHint();
@@ -790,7 +871,13 @@ async function runPrompt() {
     const response = await fetch("/api/run", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ prompt: text, mode: state.mode, images, models }),
+      body: JSON.stringify({
+        prompt: text,
+        mode: state.mode,
+        images,
+        models,
+        skip: BUILDERS.filter((agent) => state.off[agent]),
+      }),
       signal: controller.signal,
     });
     const type = response.headers.get("content-type") || "";
@@ -841,9 +928,120 @@ async function settleRun() {
   poll();
 }
 
+async function askGrok() {
+  if (state.running) {
+    setActivity("This prompt is still running. Leave the next one in the box and press Enter when it finishes.");
+    return;
+  }
+  const grok = state.status && state.status.agents && state.status.agents.grok;
+  if (grok && grok.installed === false) {
+    setActivity("Grok is not on this PC.");
+    return;
+  }
+  if (grok && grok.signedIn === false) {
+    setActivity("Sign in to Grok before it can check thinking.");
+    return;
+  }
+  showCurrentPrompt("Grok is checking the last agents' thinking. The prompt stays here for Run.", 0);
+  state.running = true;
+  state.finished = false;
+  state.settled = false;
+  state.grokUsed = true;
+  $("progress").classList.remove("is-error");
+  $("run").hidden = true;
+  $("stop").hidden = false;
+  setActivity("Grok is checking thinking. It will not run the prompt.");
+  setProgress(0.05, "Grok is checking thinking", false);
+  resetPanel("grok");
+  setPhase("grok", "waiting");
+  updateHint();
+  const controller = new AbortController();
+  state.abort = controller;
+  try {
+    const response = await fetch("/api/grok", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ prompt: "" }),
+      signal: controller.signal,
+    });
+    const type = response.headers.get("content-type") || "";
+    if (!response.ok || !type.includes("text/event-stream")) {
+      let message = "Grok did not start.";
+      try {
+        const payload = await response.json();
+        if (payload.error) message = payload.error;
+      } catch (error) {
+        message = await response.text();
+      }
+      clearCurrentPrompt();
+      onEvent({ type: "done", ok: false, label: message });
+      return;
+    }
+    await readStream(response);
+  } catch (error) {
+    if (error.name !== "AbortError") onEvent({ type: "done", ok: false, label: "The dashboard lost the prompt stream." });
+  } finally {
+    await settleRun();
+  }
+}
+
+async function refreshSide() {
+  const button = $("refresh-side");
+  button.disabled = true;
+  button.textContent = "Refreshing";
+  try {
+    const response = await fetch("/api/refresh-side", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    });
+    const payload = await response.json();
+    if (payload.status) applyStatus(payload.status);
+    const pull = payload.pull || {};
+    const line = $("pull-line");
+    const unreachable = pull.ok === false && /could not reach/i.test(pull.message || "");
+    if (pull.decision) showPullDecision(pull);
+    else if (!unreachable) $("pull-decision").hidden = true;
+    line.hidden = !pull.message;
+    line.textContent = pull.message || "";
+    line.classList.toggle("warn", pull.ok === false);
+    setActivity(pull.message || "Status refreshed.");
+  } catch (error) {
+    setActivity("Could not refresh the left side.");
+  } finally {
+    button.disabled = false;
+    button.textContent = "Refresh status";
+  }
+}
+
 async function stopPrompt() {
   state.abort?.abort();
   await fetch("/api/stop", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+}
+
+function setAgentOff(agent, off) {
+  if (off && ready(state.status && state.status.agents[agent])) {
+    const left = signedBuilders(state.status).filter((id) => id !== agent && !state.off[id]);
+    if (left.length < 2) {
+      setActivity("Keep two agents on. The other desktop apps have to stay installed and signed in.");
+      return;
+    }
+  }
+  state.off[agent] = off;
+  saveOff();
+  if (!off && state.status && !ready(state.status.agents[agent])) {
+    setActivity(`Sign in to ${NAMES[agent]} before it can join a run.`);
+  }
+  if (off && mode() === agent) {
+    const input = document.querySelector('input[name="mode"][value="all"]');
+    if (input) input.checked = true;
+    state.userChoseMode = true;
+  }
+  if (state.status) {
+    applyModes(state.status);
+    applyGate(state.status);
+  }
+  updateHint();
 }
 
 function wire() {
@@ -859,13 +1057,28 @@ function wire() {
     $(`model-${agent}`).addEventListener("change", (event) => {
       state.models[agent] = event.target.value;
       localStorage.setItem(`model-${agent}`, event.target.value);
-      if (!state.running) setUsage(agent, { total: 0, limit: modelLimit(agent), estimated: false });
     });
   }
   $("nav-work").addEventListener("click", () => { state.view = "work"; renderView(); });
   $("nav-history").addEventListener("click", () => { state.view = "history"; renderView(); loadHistory(); });
   $("run").addEventListener("click", runPrompt);
+  $("ask-grok").addEventListener("click", askGrok);
+  $("ask-grok-run").addEventListener("click", askGrok);
   $("stop").addEventListener("click", stopPrompt);
+  $("stage").addEventListener("wheel", (event) => {
+    const prompt = $("prompt");
+    const panels = document.querySelector(".panels");
+    let target = panels;
+    if (event.target === prompt || prompt.contains(event.target)) target = prompt;
+    else if (event.target.closest) {
+      const panel = event.target.closest(".panel");
+      if (panel) target = panel.querySelector(".panel-body") || panels;
+    }
+    if (!target || !canScroll(target, event.deltaY)) return;
+    if (target.contains(event.target)) return;
+    target.scrollTop += event.deltaY;
+    event.preventDefault();
+  }, { passive: false });
   $("attach").addEventListener("click", () => $("file").click());
   $("file").addEventListener("change", () => {
     for (const file of $("file").files || []) addImageFile(file);
@@ -928,13 +1141,6 @@ function wire() {
     if (event.key === "Escape" && !$("viewer").hidden) closeViewer();
   });
   window.addEventListener("resize", fitPrompt);
-  document.querySelectorAll("[data-chip]").forEach((button) => {
-    button.addEventListener("click", () => {
-      $("prompt").value = button.dataset.chip;
-      $("prompt").focus();
-      fitPrompt();
-    });
-  });
   fitPrompt();
   $("enter").addEventListener("click", () => {
     state.dismissedGate = true;
@@ -942,6 +1148,30 @@ function wire() {
     renderView();
     fitPrompt();
   });
+  $("gate-continue").addEventListener("click", () => {
+    const agent = $("gate-continue").dataset.agent;
+    if (agent) setAgentOff(agent, true);
+    state.dismissedGate = true;
+    showWork();
+    renderView();
+    fitPrompt();
+  });
+  $("gate-fix").addEventListener("click", () => {
+    const agent = $("gate-fix").dataset.agent;
+    const info = state.status && agent && state.status.agents[agent];
+    if (!info || !info.installed || info.unknown) {
+      $("refresh").click();
+      return;
+    }
+    fetch("/api/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ agent }),
+    }).then(poll);
+  });
+  for (const agent of BUILDERS) {
+    $(`off-${agent}`).addEventListener("click", () => setAgentOff(agent, !state.off[agent]));
+  }
   $("refresh").addEventListener("click", async () => {
     $("refresh").disabled = true;
     try {
@@ -984,10 +1214,10 @@ function wire() {
   }
   $("save-github").addEventListener("click", saveGithub);
   $("pull").addEventListener("click", () => pull("check"));
+  $("refresh-side").addEventListener("click", refreshSide);
   $("pull-keep").addEventListener("click", () => pull("keep"));
   $("pull-discard").addEventListener("click", () => pull("discard"));
   $("git-form").addEventListener("submit", saveIdentity);
-  zeroUsage();
   updateHint();
   poll();
   setInterval(poll, 2000);
@@ -1075,6 +1305,39 @@ async function saveIdentity(event) {
   applyStatus(payload);
 }
 
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch (error) {
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.setAttribute("readonly", "");
+    area.style.position = "fixed";
+    area.style.left = "-9999px";
+    document.body.append(area);
+    area.select();
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch (copyError) { ok = false; }
+    area.remove();
+    return ok;
+  }
+}
+
+function copyButton(text, label) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "text-btn history-copy";
+  button.textContent = label || "Copy";
+  button.addEventListener("click", async (event) => {
+    event.stopPropagation();
+    const ok = await copyText(text || "");
+    button.textContent = ok ? "Copied" : "Could not copy";
+    setTimeout(() => { button.textContent = label || "Copy"; }, 1200);
+  });
+  return button;
+}
+
 async function loadHistory() {
   const response = await fetch("/api/history");
   const items = response.ok ? await response.json() : [];
@@ -1082,18 +1345,30 @@ async function loadHistory() {
   list.replaceChildren();
   $("history-empty").hidden = items.length > 0;
   for (const item of items) {
-    const row = document.createElement("button");
-    row.type = "button";
+    const row = document.createElement("div");
     row.className = "history-row" + (item.ok === false && item.label !== "Starting" ? " is-fail" : "");
-    row.innerHTML = `<span class="when"></span><span class="mode"></span><span class="prompt"></span><span class="result"></span>`;
-    row.querySelector(".when").textContent = item.ts ? item.ts.replace("T", " ") : "";
-    row.querySelector(".mode").textContent = MODE_NAMES[item.mode] || NAMES[item.mode] || item.mode || "";
-    row.querySelector(".prompt").textContent = item.prompt || "";
-    row.querySelector(".result").textContent = item.label || (item.ok ? "Finished" : "Stopped");
+    const when = document.createElement("span");
+    when.className = "when";
+    when.textContent = item.ts ? item.ts.replace("T", " ") : "";
+    const mode = document.createElement("span");
+    mode.className = "mode";
+    mode.textContent = MODE_NAMES[item.mode] || NAMES[item.mode] || item.mode || "";
+    const prompt = document.createElement("span");
+    prompt.className = "prompt";
+    const promptText = document.createElement("span");
+    promptText.className = "prompt-text";
+    promptText.textContent = item.prompt || "";
+    prompt.append(promptText, copyButton(item.prompt || ""));
+    const result = document.createElement("span");
+    result.className = "result";
+    result.textContent = item.label || (item.ok ? "Finished" : "Stopped");
+    row.append(when, mode, prompt, result);
     const detail = document.createElement("div");
     detail.className = "history-detail";
     detail.hidden = true;
     row.addEventListener("click", async () => {
+      const selected = window.getSelection();
+      if (selected && String(selected).length > 0 && row.contains(selected.anchorNode)) return;
       const open = detail.hidden;
       document.querySelectorAll(".history-detail").forEach((node) => { node.hidden = true; });
       if (!open) return;
@@ -1106,13 +1381,17 @@ async function loadHistory() {
           if (!slot) continue;
           const col = document.createElement("article");
           col.className = "history-col";
+          const head = document.createElement("div");
+          head.className = "history-col-h";
           const title = document.createElement("h3");
           title.textContent = NAMES[agent] + (slot.model ? ` · ${slot.model}` : "");
+          const body = [slot.thinking || slot.log || "", slot.answer || ""].filter(Boolean).join("\n\n");
+          head.append(title, copyButton(body));
           const thinking = document.createElement("pre");
           thinking.textContent = slot.thinking || slot.log || "";
           const answer = document.createElement("pre");
           answer.textContent = slot.answer || "";
-          col.append(title, thinking, answer);
+          col.append(head, thinking, answer);
           if (slot.git) {
             const git = document.createElement("p");
             git.className = "git-note";

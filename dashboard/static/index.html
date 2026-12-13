@@ -38,8 +38,8 @@
           <label class="choice">
             <input type="radio" name="mode" value="all" checked>
             <span class="choice-copy">
-              <span class="choice-name">All three</span>
-              <span class="choice-role">Claude, then ChatGPT, then Gemini</span>
+              <span class="choice-name" id="all-name">All three</span>
+              <span class="choice-role" id="all-role">Best fit first, unless the prompt names one</span>
             </span>
           </label>
           <div class="choice-wrap">
@@ -47,39 +47,44 @@
               <input type="radio" name="mode" value="claude">
               <span class="choice-copy">
                 <span class="choice-name"><i class="agent-dot claude"></i>Claude<span class="plan" id="claude-plan"></span></span>
-                <span class="mini-usage"><span class="mono" id="rail-claude-label">100% left</span><span class="track"><span class="fill" id="rail-claude-fill"></span></span></span>
+                <p class="quota" id="rail-claude-quota">Checking limits</p>
               </span>
             </label>
             <label class="model-field"><span class="sr-only">Claude model</span><select id="model-claude" class="model-select" disabled><option>Checking</option></select></label>
+            <button type="button" class="text-btn" id="off-claude" aria-pressed="false">Turn off</button>
           </div>
           <div class="choice-wrap">
             <label class="choice">
               <input type="radio" name="mode" value="gpt">
               <span class="choice-copy">
                 <span class="choice-name"><i class="agent-dot gpt"></i>ChatGPT<span class="plan" id="gpt-plan"></span></span>
-                <span class="mini-usage"><span class="mono" id="rail-gpt-label">100% left</span><span class="track"><span class="fill" id="rail-gpt-fill"></span></span></span>
+                <p class="quota" id="rail-gpt-quota">Checking limits</p>
               </span>
             </label>
             <label class="model-field"><span class="sr-only">ChatGPT model</span><select id="model-gpt" class="model-select" disabled><option>Checking</option></select></label>
+            <button type="button" class="text-btn" id="off-gpt" aria-pressed="false">Turn off</button>
           </div>
           <div class="choice-wrap">
             <label class="choice">
               <input type="radio" name="mode" value="gemini">
               <span class="choice-copy">
                 <span class="choice-name"><i class="agent-dot gemini"></i>Gemini<span class="plan" id="gemini-plan"></span></span>
-                <span class="mini-usage"><span class="mono" id="rail-gemini-label">100% left</span><span class="track"><span class="fill" id="rail-gemini-fill"></span></span></span>
+                <p class="quota" id="rail-gemini-quota">Checking limits</p>
               </span>
             </label>
             <label class="model-field"><span class="sr-only">Gemini model</span><select id="model-gemini" class="model-select" disabled><option>Checking</option></select></label>
+            <button type="button" class="text-btn" id="off-gemini" aria-pressed="false">Turn off</button>
           </div>
         </div>
       </section>
 
       <section class="filter-block">
-        <h2 class="eyebrow">Troubleshooter</h2>
+        <h2 class="eyebrow">Checker</h2>
         <p class="meta fixer"><i class="agent-dot grok"></i><span id="grok-line">Grok · checking</span></p>
+        <p class="quota" id="grok-quota">Checking limits</p>
         <p class="meta" id="problems-line">No problems so far</p>
         <button type="button" id="open-problems" class="text-btn">Open problems folder</button>
+        <button type="button" id="ask-grok" class="text-btn">Check thinking</button>
       </section>
 
       <section class="filter-block current-prompt-block" id="current-prompt" hidden>
@@ -97,6 +102,7 @@
         </label>
         <button type="button" id="save-github" class="text-btn">Save link</button>
         <button type="button" id="pull" class="text-btn">Pull from GitHub</button>
+        <button type="button" id="refresh-side" class="text-btn">Refresh status</button>
         <p class="meta" id="pull-line" hidden></p>
         <div id="pull-decision" class="pull-decision" hidden>
           <ul id="pull-files"></ul>
@@ -174,11 +180,18 @@
               <button type="button" class="text-btn" id="gate-gemini-login" hidden>Sign in</button>
             </article>
             <article class="gate-card" id="gate-grok" data-agent="grok">
-              <header><span class="mono">04</span><h3>Grok</h3><p>Fixes problems</p></header>
+              <header><span class="mono">04</span><h3>Grok</h3><p>Flags issues</p></header>
               <p class="status-pill" id="gate-grok-pill">Checking</p>
               <p class="meta" id="gate-grok-detail"></p>
               <button type="button" class="text-btn" id="gate-grok-login" hidden>Sign in</button>
             </article>
+          </div>
+          <div id="gate-choice" class="gate-choice" hidden>
+            <p id="gate-choice-text"></p>
+            <div class="gate-actions">
+              <button type="button" id="gate-fix" class="text-btn">Sign in</button>
+              <button type="button" id="gate-continue" class="run">Continue with the other two</button>
+            </div>
           </div>
           <div class="gate-actions">
             <button type="button" id="refresh" class="text-btn">Check again</button>
@@ -190,11 +203,6 @@
           <div class="panels" id="panels"></div>
 
           <footer class="composer">
-            <div class="chips">
-              <button type="button" data-chip="Build a small spawn platform">Build a small spawn platform</button>
-              <button type="button" data-chip="Add a server cooldown to the tool">Add a server cooldown to the tool</button>
-              <button type="button" data-chip="A play button in the bottom right">A play button in the bottom right</button>
-            </div>
             <div class="composer-box" id="composer-box">
               <div id="attachments" class="attachments" hidden></div>
               <label class="sr-only" for="prompt">Prompt</label>
@@ -208,6 +216,7 @@
                   <input id="file" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden>
                   <button type="button" id="attach" class="text-btn">Attach</button>
                   <button type="button" id="stop" class="text-btn" hidden>Stop</button>
+                  <button type="button" id="ask-grok-run" class="text-btn">Check thinking</button>
                   <button type="button" id="run" class="run">Run</button>
                 </div>
               </div>
@@ -237,10 +246,6 @@
         </div>
         <span class="phase-pill">Idle</span>
       </header>
-      <div class="usage">
-        <div class="usage-row"><span class="eyebrow">Context</span><span class="mono usage-label">100% left</span></div>
-        <div class="track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="fill"></div></div>
-      </div>
       <div class="panel-body">
         <div class="empty"><p class="serif"></p></div>
         <div class="stream" hidden>

@@ -1,4 +1,4 @@
-# Local dashboard for Claude, ChatGPT, and Gemini, with Grok as the troubleshooter.
+# Local dashboard for Claude, ChatGPT, and Gemini. Grok only reviews their thinking.
 # Serves the Arena-style workspace and runs the CLIs against this folder.
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ import sys
 import threading
 import time
 import traceback
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlparse
@@ -334,7 +335,7 @@ def blank_agent(agent: str) -> dict:
     return {
         "id": agent,
         "label": LABELS[agent],
-        "role": "Troubleshooter" if agent == "grok" else "Builds the whole request",
+        "role": "Flags issues" if agent == "grok" else "Builds the whole request",
         "installed": False,
         "signedIn": False,
         "unknown": False,
@@ -347,7 +348,232 @@ def blank_agent(agent: str) -> dict:
         "plan": "",
         "models": [],
         "defaultModel": "",
+        "quota": {"windows": [], "note": ""},
     }
+
+
+QUOTA = {"agents": {}}
+
+
+def iso_reset(value) -> str:
+    if value is None or value == "":
+        return ""
+    if isinstance(value, str):
+        return value
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return ""
+    if number > 10_000_000_000:
+        number /= 1000
+    try:
+        return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(number))
+    except (OverflowError, OSError, ValueError):
+        return ""
+
+
+def window_name(seconds: int) -> str:
+    if 15_000 <= seconds <= 21_600:
+        return "5h"
+    if 80_000 <= seconds <= 90_000:
+        return "Day"
+    if 500_000 <= seconds <= 700_000:
+        return "Week"
+    if seconds <= 0:
+        return "Limit"
+    return f"{max(1, round(seconds / 3600))}h"
+
+
+def percent_left(used) -> int | None:
+    if not isinstance(used, (int, float)):
+        return None
+    number = float(used)
+    if 0 < number < 1:
+        number *= 100
+    return max(0, min(100, round(100 - number)))
+
+
+def read_json_url(url: str, headers: dict) -> dict | None:
+    request = urllib.request.Request(url, headers=headers)
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:
+            data = json.loads(response.read().decode("utf-8", "replace"))
+    except (OSError, json.JSONDecodeError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def claude_quota() -> dict:
+    path = Path(os.environ.get("USERPROFILE", "")) / ".claude" / ".credentials.json"
+    try:
+        cred = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {"windows": [], "note": ""}
+    token = str((cred.get("claudeAiOauth") or {}).get("accessToken") or "")
+    if not token:
+        return {"windows": [], "note": ""}
+    data = read_json_url("https://api.anthropic.com/api/oauth/usage", {
+        "Authorization": "Bearer " + token,
+        "anthropic-beta": "oauth-2025-04-20",
+        "Accept": "application/json",
+        "User-Agent": "claude-code",
+    })
+    if not data:
+        return {"windows": [], "note": "Could not read Claude's limit. Sign in again if this stays empty."}
+    named = (("five_hour", "5h"), ("seven_day", "Week"))
+    windows = []
+    for key, label in named:
+        block = data.get(key)
+        if not isinstance(block, dict):
+            continue
+        left = percent_left(block.get("utilization"))
+        if left is None:
+            continue
+        windows.append({"label": label, "left": left, "resets": iso_reset(block.get("resets_at"))})
+    extra = data.get("extra_usage") if isinstance(data.get("extra_usage"), dict) else {}
+    for key, label in (("daily", "Day"), ("weekly", "Week extra")):
+        block = extra.get(key)
+        if not isinstance(block, dict):
+            continue
+        left = percent_left(block.get("utilization"))
+        if left is None:
+            continue
+        windows.append({"label": label, "left": left, "resets": iso_reset(block.get("resets_at"))})
+    return {"windows": windows, "note": ""}
+
+
+def gpt_quota() -> dict:
+    path = Path(os.environ.get("USERPROFILE", "")) / ".codex" / "auth.json"
+    try:
+        auth = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {"windows": [], "note": ""}
+    tokens = auth.get("tokens") if isinstance(auth.get("tokens"), dict) else {}
+    access = str(tokens.get("access_token") or "")
+    account = str(tokens.get("account_id") or "")
+    if not access:
+        return {"windows": [], "note": ""}
+    headers = {
+        "Authorization": "Bearer " + access,
+        "Accept": "application/json",
+        "User-Agent": "codex-cli",
+    }
+    if account:
+        headers["Chatgpt-Account-Id"] = account
+    data = read_json_url("https://chatgpt.com/backend-api/wham/usage", headers)
+    if not data:
+        return {"windows": [], "note": "Could not read ChatGPT's limit. Sign in again if this stays empty."}
+    rate = data.get("rate_limit") if isinstance(data.get("rate_limit"), dict) else {}
+    windows = []
+    for key in ("primary_window", "secondary_window"):
+        block = rate.get(key)
+        if not isinstance(block, dict):
+            continue
+        left = percent_left(block.get("used_percent"))
+        if left is None:
+            continue
+        windows.append({
+            "label": window_name(int(block.get("limit_window_seconds") or 0)),
+            "left": left,
+            "resets": iso_reset(block.get("reset_at")),
+        })
+    extra = data.get("additional_rate_limits")
+    blocks = extra if isinstance(extra, list) else []
+    if isinstance(extra, dict):
+        blocks = list(extra.values())
+    for block in blocks:
+        if not isinstance(block, dict):
+            continue
+        left = percent_left(block.get("used_percent"))
+        if left is None:
+            continue
+        label = str(block.get("name") or block.get("label") or window_name(int(block.get("limit_window_seconds") or 0)))
+        windows.append({"label": label[:24], "left": left, "resets": iso_reset(block.get("reset_at"))})
+    return {"windows": windows, "note": ""}
+
+
+def gemini_quota() -> dict:
+    exe = find_antigravity()
+    if not exe:
+        return {"windows": [], "note": ""}
+    code, raw = run_tool([exe, "usage"], timeout=40)
+    if code != 0 and "Limit" not in raw:
+        return {"windows": [], "note": "Could not read Gemini's limit."}
+    windows = []
+    for line in strip_ansi(raw).splitlines():
+        parts = [part.strip() for part in line.split("\t") if part.strip()]
+        if len(parts) < 3 or "limit" not in parts[1].lower():
+            continue
+        title = parts[1].lower()
+        if "five hour" in title or "5 hour" in title or "5h" in title:
+            label = "5h"
+        elif "week" in title:
+            label = "Week"
+        elif "day" in title:
+            label = "Day"
+        else:
+            label = parts[1].replace("Limit Remaining", "").replace("limit remaining", "").strip() or "Limit"
+        match = re.search(r"(\d+(?:\.\d+)?)\s*%", parts[2])
+        if not match:
+            continue
+        left = max(0, min(100, round(float(match.group(1)))))
+        resets = parts[3] if len(parts) > 3 else ""
+        windows.append({"label": label, "left": left, "resets": iso_reset(resets)})
+    return {"windows": windows, "note": "" if windows else "Could not read Gemini's limit."}
+
+
+def grok_quota() -> dict:
+    path = Path(os.environ.get("APPDATA", "")) / "Cursor" / "User" / "globalStorage" / "state.vscdb"
+    plan = ""
+    if path.is_file():
+        try:
+            import sqlite3
+            con = sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True)
+            row = con.execute(
+                "select value from ItemTable where key = ?",
+                ("cursorAuth/stripeMembershipType",),
+            ).fetchone()
+            con.close()
+            if row and isinstance(row[0], str) and len(row[0]) < 40:
+                plan = row[0]
+        except (OSError, Exception):
+            plan = ""
+    note = "The Grok app does not report a 5-hour or weekly limit."
+    if plan:
+        note = plan[:1].upper() + plan[1:] + " plan. " + note
+    return {"windows": [], "note": note}
+
+
+QUOTA_READERS = {
+    "claude": claude_quota,
+    "gpt": gpt_quota,
+    "gemini": gemini_quota,
+    "grok": grok_quota,
+}
+
+
+def refresh_quotas() -> None:
+    found: dict[str, dict] = {}
+
+    def collect(agent: str) -> None:
+        try:
+            found[agent] = QUOTA_READERS[agent]()
+        except Exception:
+            found[agent] = {"windows": [], "note": "Could not read this limit."}
+
+    threads = [threading.Thread(target=collect, args=(agent,), daemon=True) for agent in AGENTS]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(50)
+    with LOCK:
+        QUOTA["agents"] = found
+
+
+def quota_loop() -> None:
+    while True:
+        refresh_quotas()
+        time.sleep(180)
 
 
 def version_tuple(text: str) -> tuple[int, ...]:
@@ -741,6 +967,7 @@ def public_agent(info: dict) -> dict:
 def build_status() -> dict:
     with LOCK:
         agents = {agent: public_agent(info) for agent, info in STATE["agents"].items()}
+        quotas = {agent: dict(info) for agent, info in QUOTA["agents"].items()}
         phase = STATE["phase"]
         banner = STATE["banner"]
     running = RUN_LOCK.locked()
@@ -759,6 +986,12 @@ def build_status() -> dict:
         windows = STATE["studio"]
     rojo["port"] = port
     reports = sorted(PROBLEMS.glob("*.txt"), key=lambda path: path.stat().st_mtime, reverse=True) if PROBLEMS.is_dir() else []
+    for agent, info in agents.items():
+        quota = quotas.get(agent) or {}
+        info["quota"] = {
+            "windows": list(quota.get("windows") or []),
+            "note": str(quota.get("note") or ""),
+        }
     return {
         "phase": phase,
         "banner": banner,
@@ -937,6 +1170,30 @@ def has_ref(ref: str) -> bool:
     return git("rev-parse", "--verify", ref).returncode == 0
 
 
+def attach_main() -> tuple[str, str]:
+    """Point local main at origin/main.
+
+    Checkout is right for an empty folder. When the game files are already here,
+    checkout stops so it does not replace them. Link main in that case and leave
+    the folder as it is, instead of starting a second history.
+    """
+    checked = git("checkout", "-B", "main", "origin/main")
+    if checked.returncode == 0:
+        return "checked-out", ""
+    detail = (checked.stderr or checked.stdout or "").strip()
+    lowered = detail.lower()
+    refused = "would be overwritten" in lowered or "already exists" in lowered
+    if not refused:
+        return "error", detail
+    linked = git("update-ref", "refs/heads/main", "origin/main")
+    if linked.returncode != 0:
+        return "error", (linked.stderr or linked.stdout or detail).strip()
+    mixed = git("reset", "--mixed", "origin/main")
+    if mixed.returncode != 0:
+        return "error", (mixed.stderr or mixed.stdout or detail).strip()
+    return "kept-files", ""
+
+
 def sync_main(emit) -> bool:
     url = read_github()
     STATE["github"] = url
@@ -951,12 +1208,17 @@ def sync_main(emit) -> bool:
     if not has_ref("origin/main"):
         return True
     if not has_ref("HEAD"):
-        checked = git("checkout", "-B", "main", "origin/main")
-        if checked.returncode != 0:
-            emit({"type": "progress", "value": 0.04, "label": "GitHub main could not be downloaded into this folder."})
+        kind, detail = attach_main()
+        if kind == "error":
+            label = "GitHub main could not be downloaded into this folder."
+            if detail:
+                label = f"{label} {detail[:180]}"
+            emit({"type": "progress", "value": 0.04, "label": label})
             return False
-        emit({"type": "note", "text": "Updated from GitHub main."})
-        return True
+        if kind == "checked-out":
+            emit({"type": "note", "text": "Updated from GitHub main."})
+            return True
+        emit({"type": "note", "text": "Linked main to GitHub without replacing the files already in this folder."})
     if not has_ref("refs/heads/main"):
         git("checkout", "-B", "main", "origin/main")
     branch = git("rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
@@ -1832,8 +2094,9 @@ def launch_agent(agent: str, prompt: str, images: list[str] | None = None, model
         return popen_tool(args, stdin=subprocess.DEVNULL, **common)
     env["CURSOR_INVOKED_AS"] = "agent"
     one_line = (
-        f"ROLE: troubleshoot. Open {prompt_path} and follow every line. "
-        "That file is your complete task. Fix the problem it describes, then write what you did into the report file it names."
+        f"ROLE: review. Open {prompt_path} and follow every line. "
+        "Only flag suspicious parts of the builder's thinking. "
+        "Do not edit files, do not use Studio, and do not carry out the user's build request."
     )
     args = [
         *argv, "--print", "--output-format", "stream-json", "--stream-partial-output",
@@ -1969,6 +2232,15 @@ def publish(agent: str, user_text: str, emit) -> str:
     stamp = time.strftime("%Y%m%d-%H%M%S")
     branch = f"agent/{agent}/{stamp}"
     first = not has_ref("HEAD")
+    if first and has_ref("origin/main"):
+        kind, detail = attach_main()
+        if kind == "error":
+            text = "Could not attach main to GitHub, so this commit was not created."
+            if detail:
+                text = f"{text} {detail[:240]}"
+            emit({"type": "git", "agent": agent, "text": text})
+            return "error"
+        first = False
     if first:
         made = git("checkout", "-B", "main")
         if made.returncode != 0:
@@ -2147,9 +2419,15 @@ def pull_inner(action: str, url: str) -> dict:
     if not has_ref("origin/main"):
         return {"ok": False, "message": "GitHub has no main yet. Send a prompt first to create it."}
     if not has_ref("HEAD"):
-        if git("checkout", "-B", "main", "origin/main").returncode != 0:
-            return {"ok": False, "message": "Files in this folder clash with GitHub main. Clone the repository into a new folder instead."}
-        return {"ok": True, "message": "Downloaded main from GitHub."}
+        kind, detail = attach_main()
+        if kind == "error":
+            message = "Files in this folder clash with GitHub main. Clone the repository into a new folder instead."
+            if detail and "would be overwritten" not in detail.lower() and "already exists" not in detail.lower():
+                message = detail[:300]
+            return {"ok": False, "message": message}
+        if kind == "checked-out":
+            return {"ok": True, "message": "Downloaded main from GitHub."}
+        return {"ok": True, "message": "Linked main to GitHub without replacing the files already in this folder."}
     report = change_report()
     incoming = git("diff", "--name-only", "HEAD", "origin/main").stdout.splitlines()
     touches_place = any(Path(name).suffix.lower() in PLACE_SUFFIXES for name in incoming) or any(
@@ -2238,6 +2516,31 @@ def pull_inner(action: str, url: str) -> dict:
     return {"ok": True, "message": " ".join(notes)}
 
 
+def pull_review() -> dict:
+    if not git_bin():
+        return {"ok": True, "decision": False, "message": "Git is not installed."}
+    url = read_github()
+    if not url:
+        return {"ok": True, "decision": False, "message": "No GitHub link is saved."}
+    if not (ROOT / ".git").exists() or not has_ref("HEAD"):
+        return {"ok": True, "decision": False, "message": "Nothing is committed on this PC yet."}
+    ensure_remote(url)
+    if git("fetch", "origin", timeout=60).returncode != 0:
+        return {"ok": False, "decision": False, "message": "Could not reach GitHub to refresh."}
+    report = change_report()
+    if report["ahead"] or report["major"]:
+        return {
+            "ok": False,
+            "decision": True,
+            "files": report["files"],
+            "ahead": report["ahead"],
+            "message": "This folder has changes that look like real work. Keep them, or delete them and pull?",
+        }
+    if report["files"]:
+        return {"ok": True, "decision": False, "message": "Only small uncommitted edits are left. Pull from GitHub if you want those set aside."}
+    return {"ok": True, "decision": False, "message": "This folder matches GitHub."}
+
+
 def acquire_lock() -> bool:
     LOGS.mkdir(parents=True, exist_ok=True)
     path = LOGS / "agent.lock"
@@ -2264,6 +2567,20 @@ class Cancelled(Exception):
 USER_ACTION = re.compile(
     r"\b(close|drop one|keep one|sign in|add a git name|paste the github|press pull|install git lfs|turn on enable studio|trust prompt)\b",
     re.I,
+)
+AGENT_STUCK = re.compile(
+    r"connection closed"
+    r"|studio connection failed"
+    r"|could not (connect|reach)"
+    r"|no way to reach"
+    r"|save_place wasn.?t run"
+    r"|mcp.{0,40}(fail|closed|error|unavailable|disconnect)",
+    re.I,
+)
+LEADER_RULES = (
+    ("claude", r"claude|opus|sonnet|haiku|fable"),
+    ("gpt", r"chatgpt|chat gpt|codex|gpt|astra|sol"),
+    ("gemini", r"gemini|antigravity|hydrogen"),
 )
 UPLOAD_BLOCK = re.compile(
     r"(upload|asset|mesh|image|decal|texture|publish).{0,120}(permission|universe|unauthorized|not authorized|forbidden)"
@@ -2337,86 +2654,203 @@ def append_problem(path: Path, text: str) -> None:
         pass
 
 
-def grok_task(path: Path) -> str:
-    port = rojo_port(ROOT.name)
+def grok_review_task(label: str, stage: str, thinking: str, answer: str, log: str) -> str:
     return (
-        "ROLE: troubleshoot\n"
-        "You are Grok, the troubleshooter for this Roblox Studio agent dashboard. "
-        "The dashboard runs Claude, ChatGPT, and Gemini against this folder, then commits and pushes with git.\n"
-        f"Something went wrong. The problem report is:\n{path}\n"
-        "Read it first. It holds the error and the last thinking and output of the agent that failed.\n\n"
-        "Find the cause and fix it. You may:\n"
-        "- edit files in this folder (src/, default.project.json, .mcp.json, .agents/mcp_config.json, github.txt, and the dashboard/ files),\n"
-        "- use the Roblox Studio MCP tools on the one open Studio window,\n"
-        "- run terminal commands to look around (git status, git log, git fetch, the agent CLIs' status commands).\n\n"
-        "Do not:\n"
-        "- commit, push, merge, reset, rebase, or change git config. The dashboard runs git after you,\n"
-        "- delete or replace the place file, close Studio, or open a second Studio,\n"
-        f"- start a Rojo server. The dashboard keeps one running on port {port},\n"
-        "- sign in to or out of any program for the user,\n"
-        "- upload a mesh, image, or asset, or try to turn on MCP permissions. A local place with no game id cannot do that.\n\n"
-        "If the fix needs the user, for example closing an extra Studio window or signing in, say exactly what they must do.\n"
-        f"When you finish, append a section to {path} that starts with the line \"## What Grok did\" "
-        "and covers the cause, what you changed, and what the user still needs to do.\n"
-        "End your answer with one line: FIXED: yes, or FIXED: no.\n"
+        "ROLE: review\n"
+        "You are Grok. You only review a builder's thinking. "
+        "Claude, ChatGPT, or Gemini already has the user's request. You do not run it, build it, or fix the game.\n"
+        f"Builder: {label}\n"
+        f"Stage: {stage}\n\n"
+        "Read the thinking, the answer, and the program output. Flag anything suspicious: "
+        "a Studio connection that closed, a claim that the place changed when save_place was not run, "
+        "an error treated as success, or a result that does not match what the builder said it did.\n\n"
+        "Do not edit files. Do not use the terminal to change anything. Do not use Roblox Studio. "
+        "Do not commit. Do not carry out the user's prompt.\n\n"
+        "If nothing looks suspicious, the last line of your answer must be exactly: FLAGS: none\n"
+        "Otherwise list the flags in a few sentences, and do not include the line FLAGS: none.\n\n"
+        f"## Thinking\n{clip(thinking, 8000) or '(none)'}\n\n"
+        f"## Answer\n{clip(answer, 6000) or '(none)'}\n\n"
+        f"## Program output\n{clip(log, 4000) or '(none)'}\n"
     )
 
 
-def troubleshoot(stage: str, error: str, run: dict, emit, details: dict | None = None) -> tuple[bool, Path]:
-    path = write_problem(stage, error, run, details)
-    rel = path.relative_to(ROOT).as_posix()
-    emit({"type": "problem", "agent": "grok", "file": rel, "stage": stage})
-    if USER_ACTION.search(error) and not details:
-        append_problem(path, "## Dashboard\nThis needs you, so Grok was not called. Do what the message says, then run the prompt again.")
-        return False, path
+def preferred_leader(prompt: str) -> str | None:
+    text = prompt or ""
+    found: list[tuple[int, str]] = []
+    for agent, names in LEADER_RULES:
+        pattern = re.compile(
+            rf"\b(?:have|let|make|want|ask)?\s*(?:{names})\b(?:\s+\w+){{0,6}}\s+(?:to\s+)?(?:go|goes|run|runs|start|starts|work|works|be)\s+first\b"
+            rf"|\b(?:start|begin|lead)\s+with\s+(?:{names})\b"
+            rf"|\b(?:{names})\s+first\b"
+            rf"|\bfirst,?\s+(?:use|run|have|let|with)\s+(?:{names})\b",
+            re.I,
+        )
+        match = pattern.search(text)
+        if match:
+            found.append((match.start(), agent))
+    if not found:
+        return None
+    found.sort()
+    return found[0][1]
+
+
+def mentioned_agents(prompt: str) -> list[str]:
+    found = []
+    for agent, names in LEADER_RULES:
+        if re.search(rf"\b(?:{names})\b", prompt or "", re.I):
+            found.append(agent)
+    return found
+
+
+def quota_left(agent: str) -> int:
+    with LOCK:
+        quota = dict(QUOTA["agents"].get(agent) or {})
+    windows = quota.get("windows") or []
+    numbers = [int(window.get("left")) for window in windows if isinstance(window.get("left"), (int, float))]
+    return min(numbers) if numbers else 100
+
+
+def best_leader(prompt: str, ready: list[str], images: list) -> tuple[str, str]:
+    hints = (
+        ("gemini", r"\b(ui|button|menu|hud|color|palette|design|icon|font|banner|screenshot|style)\b", "UI and visual design"),
+        ("claude", r"\b(script|code|bug|fix|luau|function|remote|datastore|server|client|cooldown|module|refactor)\b", "scripts and fixes"),
+        ("gpt", r"\b(map|world|build|building|model|terrain|spawn|plaza|farm|prop|mesh|tower|shop|fountain|arena|statue|plot|conveyor)\b", "world building"),
+    )
+    scores = {agent: 0 for agent in ready}
+    reasons = {}
+    for agent, pattern, reason in hints:
+        if agent not in scores:
+            continue
+        scores[agent] = len(re.findall(pattern, prompt or "", re.I))
+        reasons[agent] = reason
+    if len(images or []) >= 1 and "gemini" in scores:
+        scores["gemini"] += 2
+        reasons["gemini"] = "screenshots and visual design"
+    top = max(scores.values()) if scores else 0
+    if top <= 0:
+        pick = max(ready, key=quota_left)
+        return pick, f"{LABELS[pick]} is going first. The prompt does not name an agent, and that account has the most subscription left."
+    ranked = sorted(ready, key=lambda agent: (scores[agent], quota_left(agent)), reverse=True)
+    pick = ranked[0]
+    if quota_left(pick) <= 5:
+        for other in ranked[1:]:
+            if quota_left(other) >= 20:
+                return other, (
+                    f"{LABELS[other]} is going first. {LABELS[pick]} is the closer fit, "
+                    "but that subscription window is almost used up."
+                )
+    return pick, f"{LABELS[pick]} is going first. This prompt is mostly {reasons.get(pick, 'this kind of work')}."
+
+
+def latest_agent_notes() -> str:
+    if not HISTORY_INDEX.is_file():
+        return ""
+    try:
+        items = json.loads(HISTORY_INDEX.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return ""
+    if not items:
+        return ""
+    path = LOGS / "runs" / f"{items[0].get('id', '')}.json"
+    if not path.is_file():
+        return ""
+    try:
+        record = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return ""
+    chunks = [f"Last prompt: {record.get('prompt', '')}"]
+    agents = record.get("agents") if isinstance(record.get("agents"), dict) else {}
+    for agent in AGENTS:
+        slot = agents.get(agent) if isinstance(agents.get(agent), dict) else None
+        if not slot:
+            continue
+        thinking = str(slot.get("thinking") or "").strip()
+        answer = str(slot.get("answer") or "").strip()
+        log = str(slot.get("log") or "").strip()
+        if not (thinking or answer or log):
+            continue
+        chunks.append(f"## {LABELS.get(agent, agent)}")
+        if thinking:
+            chunks.append("Thinking:\n" + clip(thinking, 6000))
+        if answer:
+            chunks.append("Answer:\n" + clip(answer, 4000))
+        if log:
+            chunks.append("Program output:\n" + clip(log, 3000))
+    return "\n\n".join(chunks).strip()
+
+
+def review_with_grok(agent: str, stage: str, state: dict, run: dict, emit) -> None:
     with LOCK:
         info = dict(STATE["agents"].get("grok", {}))
+    label = "the builders" if agent == "grok" else LABELS.get(agent, agent)
     if not info.get("installed") or not info.get("signedIn"):
-        append_problem(path, "## Dashboard\nGrok is not installed or not signed in, so nothing tried to fix this.")
-        emit({"type": "log", "agent": "grok", "text": "Grok is not signed in, so it could not fix this."})
-        return False, path
-    if run["fixes"] >= MAX_FIXES:
-        append_problem(path, f"## Dashboard\nGrok already tried {MAX_FIXES} fixes in this run, so it was not called again.")
-        return False, path
-    run["fixes"] += 1
+        emit({"type": "note", "text": f"Grok is not signed in, so nothing checked {label}'s thinking."})
+        return
+    thinking = str(state.get("thinking") or "")
+    answer = str(state.get("answer") or "")
+    log = str(state.get("log") or "")
+    if not (thinking.strip() or answer.strip() or log.strip()):
+        emit({"type": "note", "text": f"Grok had no thinking from {label} to check."})
+        return
     model = info.get("defaultModel") or ""
     emit({"type": "phase", "agent": "grok", "phase": "working"})
     emit({"type": "meta", "agent": "grok", "model": model or "auto"})
-    emit({"type": "progress", "value": run.get("value", 0.1), "label": f"Grok is fixing: {stage}"})
-    emit({"type": "note", "text": f"Problem report saved to {rel}. Grok is looking at it."})
+    emit({"type": "progress", "value": run.get("value", 0.2), "label": f"Grok is checking {label}'s thinking"})
+    emit({"type": "note", "text": f"Grok is reading {label}'s thinking. It will not run the prompt."})
     try:
-        proc = launch_agent("grok", grok_task(path), None, model)
+        proc = launch_agent("grok", grok_review_task(label, stage, thinking, answer, log), None, model)
+        reviewed = stream_process("grok", proc, emit, lambda: None, LIMITS["grok"])
     except (RuntimeError, OSError) as exc:
-        append_problem(path, f"## Dashboard\nGrok did not start: {exc}")
         emit({"type": "phase", "agent": "grok", "phase": "error"})
-        return False, path
-    state = stream_process("grok", proc, emit, lambda: None, LIMITS["grok"])
+        emit({"type": "note", "text": f"Grok did not start: {exc}"})
+        return
     if CANCEL.is_set():
         raise Cancelled()
-    answer = state.get("answer", "")
-    fixed = state.get("code") == 0 and not state.get("failed") and not re.search(r"FIXED:\s*no", answer, re.I)
+    text = str(reviewed.get("answer") or "").strip()
+    clean = bool(re.search(r"FLAGS:\s*none\b", text, re.I))
+    emit({"type": "phase", "agent": "grok", "phase": "error" if reviewed.get("failed") else "done"})
+    if not text or clean:
+        emit({"type": "note", "text": f"Grok checked {label}'s thinking and did not flag anything."})
+        return
+    path = write_problem(f"Grok flags for {label}", stage, run, {
+        "agent": agent, "thinking": thinking, "answer": answer, "log": log,
+    })
+    append_problem(path, "## What Grok flagged\n" + clip(text, 4000))
+    emit({"type": "note", "text": f"Grok flagged something in {label}'s thinking. See {path.relative_to(ROOT).as_posix()}."})
+
+
+def execute_grok(prompt: str, emit) -> None:
+    notes = latest_agent_notes()
+    if not notes.strip():
+        emit({"type": "done", "ok": False, "label": "Run a builder first. Grok only checks their thinking."})
+        return
+    run = {"prompt": prompt or "Check the last agents' thinking.", "mode": "grok", "fixes": 0, "grok_commits": False, "value": 0.2}
+    focus = (prompt or "").strip()
+    stage = "manual check" if not focus else "manual check: " + clip(focus, 240)
     try:
-        written = "## What Grok did" in path.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        written = False
-    if not written and answer.strip():
-        append_problem(path, "## What Grok said\n" + clip(answer, 6000))
-    append_problem(path, f"## Dashboard\nGrok finished with exit code {state.get('code')}. Fixed: {'yes' if fixed else 'no'}.")
-    emit({"type": "phase", "agent": "grok", "phase": "done" if fixed else "error"})
-    if git_bin() and read_identity()["ready"] and git("status", "--porcelain").stdout.strip():
-        if publish("grok", f"Fix {stage}", emit) == "committed":
-            run["grok_commits"] = True
-    return fixed, path
+        review_with_grok("grok", stage, {"thinking": "", "answer": focus, "log": notes}, run, emit)
+    except Cancelled:
+        emit({"type": "done", "ok": False, "label": "Stopped"})
+        return
+    emit({"type": "progress", "value": 1, "label": "Grok finished checking. It did not run the prompt."})
+    emit({"type": "done", "ok": True, "label": "Grok finished checking. It did not run the prompt."})
 
 
-def execute(mode: str, prompt: str, images: list, models: dict, emit_out) -> None:
-    team = MODES[mode]
+def execute(mode: str, prompt: str, images: list, models: dict, emit_out, skip: list | None = None) -> None:
+    left_out = {agent for agent in (skip or []) if agent in BUILDERS}
+    team = [agent for agent in MODES[mode] if agent not in left_out]
     with LOCK:
         ready = [
             agent for agent in team
             if STATE["agents"].get(agent, {}).get("installed") and STATE["agents"].get(agent, {}).get("signedIn")
         ]
     skipped = [agent for agent in team if agent not in ready]
+    if not team:
+        emit_out({"type": "done", "ok": False, "label": "Turn an agent on before this run."})
+        return
+    if mode == "all" and len(ready) < 2:
+        emit_out({"type": "done", "ok": False, "label": "Two agents have to be installed and signed in before this run."})
+        return
     if not ready or (mode != "all" and skipped):
         names = ", ".join(LABELS[agent] for agent in team)
         emit_out({"type": "done", "ok": False, "label": f"Install and sign in to {names} before this run."})
@@ -2459,20 +2893,28 @@ def execute(mode: str, prompt: str, images: list, models: dict, emit_out) -> Non
             emit({"type": "phase", "agent": agent, "phase": "skipped"})
             emit({"type": "log", "agent": agent, "text": f"{LABELS[agent]} is not installed or not signed in, so it was skipped."})
 
+        if mode == "all" and ready:
+            leader = preferred_leader(prompt)
+            mentioned = mentioned_agents(prompt)
+            if not leader and len(mentioned) == 1:
+                leader = mentioned[0]
+            if leader and leader in ready:
+                note = f"{LABELS[leader]} is going first, because the prompt asked for that."
+            else:
+                leader, note = best_leader(prompt, ready, images)
+            if leader in ready and ready[0] != leader:
+                ready.remove(leader)
+                ready.insert(0, leader)
+            emit({"type": "note", "text": note})
+
         emit({"type": "progress", "value": 0.02, "label": "Preparing this place"})
         if not sync_main(emit):
-            fixed, _ = troubleshoot("Downloading main from GitHub", last["label"], run, emit)
-            if not (fixed and sync_main(emit)):
-                stop("Stopped before the agents started. See the problem report in problems/.")
-                return
+            stop(last["label"] or "Stopped before the agents started.")
+            return
         if CANCEL.is_set():
             raise Cancelled()
 
         result, message = ensure_studio(emit)
-        if result == "fix":
-            fixed, _ = troubleshoot("Opening Roblox Studio", message, run, emit)
-            if fixed:
-                result, message = ensure_studio(emit)
         if result != "ok":
             if result == "user" and message != "Stopped":
                 write_problem("Opening Roblox Studio", message, run)
@@ -2480,10 +2922,6 @@ def execute(mode: str, prompt: str, images: list, models: dict, emit_out) -> Non
             return
 
         rojo_error = ensure_rojo(emit)
-        if rojo_error:
-            fixed, _ = troubleshoot("Starting Rojo", rojo_error, run, emit)
-            if fixed:
-                rojo_error = ensure_rojo(emit)
         if rojo_error:
             emit({"type": "note", "text": "Rojo is not running, so scripts stay in src/ until it starts."})
         elif not STATE["rojo"].get("connected"):
@@ -2577,10 +3015,14 @@ def execute(mode: str, prompt: str, images: list, models: dict, emit_out) -> Non
                 blob = "\n".join(str(state.get(key) or "") for key in ("log", "answer", "thinking"))
                 if TRUST_BLOCK.search(blob):
                     message = f"Open {LABELS[agent]} once in this folder and accept the trust prompt, then run the prompt again."
-                    write_problem(f"{LABELS[agent]} trust", message, run, {"agent": agent, "log": state.get("log", "")})
+                    write_problem(f"{LABELS[agent]} trust", message, run, {
+                        "agent": agent, "thinking": state.get("thinking", ""),
+                        "answer": state.get("answer", ""), "log": state.get("log", ""),
+                    })
                     stop(message)
                     return
-                if not state.get("failed") and state.get("code") in (0, None):
+                stuck = bool(AGENT_STUCK.search(blob))
+                if not state.get("failed") and state.get("code") in (0, None) and not stuck:
                     if UPLOAD_BLOCK.search(blob):
                         emit({"type": "note", "text": "An upload was blocked. The model was told to build that object from parts instead."})
                     break
@@ -2602,46 +3044,44 @@ def execute(mode: str, prompt: str, images: list, models: dict, emit_out) -> Non
                     emit({"type": "note", "text": f"{LABELS[agent]} is trying again without the upload."})
                     continue
                 emit({"type": "phase", "agent": agent, "phase": "error"})
-                reason = f"{LABELS[agent]} stopped before it finished (exit code {state.get('code')})."
+                if stuck:
+                    reason = (
+                        f"{LABELS[agent]} could not reach Roblox Studio. "
+                        "The connection closed, so the place was not changed."
+                    )
+                else:
+                    reason = f"{LABELS[agent]} stopped before it finished (exit code {state.get('code')})."
                 emit({"type": "log", "agent": agent, "text": reason})
-                if attempt == 1:
-                    stop(f"{LABELS[agent]} failed twice. See the problem report in problems/.")
-                    return
-                fixed, report = troubleshoot(
-                    f"{LABELS[agent]} run", reason, run, emit,
-                    {"agent": agent, "model": model, "thinking": state.get("thinking", ""),
-                     "answer": state.get("answer", ""), "log": state.get("log", "")},
-                )
-                if not fixed:
-                    stop(f"{LABELS[agent]} stopped. Grok could not fix it. See {report.relative_to(ROOT).as_posix()}.")
-                    return
-                retry_note = (
-                    f"A previous attempt at this request failed. Grok looked at it and wrote notes in {report}. "
-                    "Read that file first, then do the request. Keep any work that is already in the place or in src/."
-                )
-                emit({"type": "note", "text": f"Grok fixed the problem. {LABELS[agent]} is trying again."})
+                review_with_grok(agent, reason, state, run, emit)
+                if stuck:
+                    stop(
+                        f"{LABELS[agent]} could not reach Roblox Studio, so the place was not changed. "
+                        "Grok only flagged what looked wrong. It did not build the prompt. "
+                        "Turn Enable Studio as MCP server back on, then run the prompt again."
+                    )
+                else:
+                    stop(f"{LABELS[agent]} stopped. Grok only flagged what looked wrong. It did not build the prompt.")
+                return
 
+            review_with_grok(agent, "finished", state, run, emit)
             emit({"type": "phase", "agent": agent, "phase": "pushing"})
             emit({"type": "progress", "value": start + (end - start) * 0.86, "label": f"Saving {LABELS[agent]}'s changes"})
             published = publish(agent, prompt, emit)
             if published == "error":
-                fixed, _ = troubleshoot(f"Committing {LABELS[agent]}'s changes", last["git"], run, emit)
-                published = publish(agent, prompt, emit) if fixed else "error"
-                if published == "error":
-                    emit({"type": "phase", "agent": agent, "phase": "error"})
-                    stop("The changes are saved here. Git could not finish the commit. See problems/.")
-                    return
+                write_problem(f"Committing {LABELS[agent]}'s changes", last["git"] or "Git could not finish the commit.", run)
+                emit({"type": "phase", "agent": agent, "phase": "error"})
+                stop("The changes are saved here. Git could not finish the commit. See problems/.")
+                return
             if published == "nogit":
                 no_git = True
             elif published == "committed":
                 committed_any = True
                 emit({"type": "progress", "value": start + (end - start) * 0.94, "label": "Pushing to GitHub"})
                 if not push_github(agent, emit):
-                    fixed, _ = troubleshoot("Pushing to GitHub", last["git"], run, emit)
-                    if not (fixed and push_github(agent, emit)):
-                        emit({"type": "phase", "agent": agent, "phase": "error"})
-                        stop("The push to GitHub failed. The commits are on this PC. See problems/.")
-                        return
+                    write_problem("Pushing to GitHub", last["git"] or "The push to GitHub failed.", run)
+                    emit({"type": "phase", "agent": agent, "phase": "error"})
+                    stop("The push to GitHub failed. The commits are on this PC. See problems/.")
+                    return
                 if not read_github():
                     no_remote = True
             emit({"type": "phase", "agent": agent, "phase": "done"})
@@ -2666,12 +3106,7 @@ def execute(mode: str, prompt: str, images: list, models: dict, emit_out) -> Non
         emit({"type": "done", "ok": False, "label": "Stopped"})
     except Exception as exc:
         detail = traceback.format_exc()
-        try:
-            troubleshoot("Dashboard error", detail, run, emit, {"log": detail})
-        except Cancelled:
-            pass
-        except Exception:
-            write_problem("Dashboard error", detail, run)
+        write_problem("Dashboard error", detail, run, {"log": detail})
         emit({"type": "done", "ok": False, "label": "The run stopped: " + str(exc)[:200]})
     finally:
         CURRENT["proc"] = None
@@ -2868,6 +3303,17 @@ class Handler(BaseHTTPRequestHandler):
                 thread.join(60)
             self.send_json(200, build_status())
             return
+        if path == "/api/refresh-side":
+            threads = [threading.Thread(target=reprobe, args=(agent,), daemon=True) for agent in AGENTS]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(60)
+            self.send_json(200, {"status": build_status(), "pull": pull_review()})
+            return
+        if path == "/api/grok":
+            self.handle_grok(data)
+            return
         if path == "/api/pull":
             action = str(data.get("action") or "check")
             if action not in ("check", "keep", "discard"):
@@ -2951,6 +3397,7 @@ class Handler(BaseHTTPRequestHandler):
         prompt = str(data.get("prompt") or "").strip()
         images = data.get("images") if isinstance(data.get("images"), list) else []
         models = data.get("models") if isinstance(data.get("models"), dict) else {}
+        skip = [agent for agent in (data.get("skip") or []) if agent in BUILDERS]
         if mode not in MODES:
             self.send_json(400, {"error": "Pick an agent first."})
             return
@@ -3020,7 +3467,90 @@ class Handler(BaseHTTPRequestHandler):
 
             threading.Thread(target=ping, daemon=True).start()
             try:
-                execute(mode, prompt, images, models, emit)
+                execute(mode, prompt, images, models, emit, skip)
+                end_stream()
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                stop_ping.set()
+                CANCEL.set()
+                kill_proc(CURRENT.get("proc"))
+            except Exception as exc:
+                CANCEL.set()
+                kill_proc(CURRENT.get("proc"))
+                try:
+                    emit({"type": "done", "ok": False, "label": "The run stopped: " + str(exc)[:240]})
+                    end_stream()
+                except OSError:
+                    stop_ping.set()
+        finally:
+            if not record.get("finished"):
+                record["ok"] = False
+                if not record.get("label") or record.get("label") == "Starting":
+                    record["label"] = "Stopped before it finished."
+            save_history(record)
+            RUN_LOCK.release()
+
+    def handle_grok(self, data: dict) -> None:
+        prompt = str(data.get("prompt") or "").strip()
+        if len(prompt) > 100_000:
+            self.send_json(400, {"error": "That prompt is too long. Keep it under 100,000 characters."})
+            return
+        if not RUN_LOCK.acquire(blocking=False):
+            self.send_json(409, {"error": "An agent is already running."})
+            return
+        CANCEL.clear()
+        record = {
+            "id": time.strftime("%Y%m%d-%H%M%S") + f"-{os.getpid() % 10000:04d}",
+            "ts": now_iso(),
+            "prompt": prompt or "Grok checked the last agents' thinking.",
+            "mode": "grok",
+            "ok": False,
+            "label": "Starting",
+            "agents": {},
+            "finished": False,
+        }
+        save_history(record)
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Connection", "close")
+            self.send_header("Transfer-Encoding", "chunked")
+            self.end_headers()
+            try:
+                self.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            except OSError:
+                pass
+            write_lock = threading.Lock()
+            stop_ping = threading.Event()
+
+            def write_chunk(payload: bytes, keepalive: bool = False) -> None:
+                with write_lock:
+                    if keepalive and stop_ping.is_set():
+                        return
+                    chunk = f"{len(payload):X}\r\n".encode("ascii") + payload + b"\r\n"
+                    self.wfile.write(chunk)
+                    self.wfile.flush()
+
+            def emit(event: dict) -> None:
+                remember(record, event)
+                write_chunk(f"data: {json.dumps(event, ensure_ascii=False)}\n\n".encode("utf-8"))
+
+            def ping() -> None:
+                while not stop_ping.wait(15):
+                    try:
+                        write_chunk(b": ping\n\n", keepalive=True)
+                    except OSError:
+                        break
+
+            def end_stream() -> None:
+                stop_ping.set()
+                with write_lock:
+                    self.wfile.write(b"0\r\n\r\n")
+                    self.wfile.flush()
+
+            threading.Thread(target=ping, daemon=True).start()
+            try:
+                execute_grok(prompt, emit)
                 end_stream()
             except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
                 stop_ping.set()
@@ -3092,6 +3622,7 @@ def main() -> int:
         STATE["agents"][agent] = blank_agent(agent)
     threading.Thread(target=login_loop, daemon=True).start()
     threading.Thread(target=bootstrap, daemon=True).start()
+    threading.Thread(target=quota_loop, daemon=True).start()
     threading.Thread(target=rojo_monitor, daemon=True).start()
     port = dash_port(ROOT.name)
     server = None

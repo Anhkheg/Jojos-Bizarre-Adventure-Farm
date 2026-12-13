@@ -1,8 +1,8 @@
 # Dashboard template
 
-Copy this folder, name the copy after the game, and drop that game's place file into the copy. `Dashboard.bat` opens a dark workspace where Claude, ChatGPT, or Gemini build in the one Roblox Studio window, and Grok fixes anything that breaks.
+Copy this folder, name the copy after the game, and drop that game's place file into the copy. `Dashboard.bat` opens a dark workspace where Claude, ChatGPT, or Gemini build in the one Roblox Studio window. Grok only reads their thinking and flags anything suspicious.
 
-You choose which model builds: **Claude**, **ChatGPT**, **Gemini**, or **All three**. Whichever you pick does the whole request: world and UI through Studio, scripts in `src/`. Rojo copies those scripts into Studio. All three run in that order, and each one finishes or fixes what the one before it left.
+You choose which model builds: **Claude**, **ChatGPT**, **Gemini**, or **All that are on**. Whichever you pick does the whole request: world and UI through Studio, scripts in `src/`. Rojo copies those scripts into Studio. When more than one is on, the best fit for the prompt goes first unless the prompt names who should start, and each one finishes or fixes what the one before it left.
 
 ## Start
 
@@ -33,7 +33,7 @@ The light next to the Rojo port turns green when the Rojo plugin in Studio is co
 
 ## A prompt
 
-Pick **All three**, **Claude**, **ChatGPT**, or **Gemini**. A model that is not installed or signed in cannot be picked. With All three, any model that is not ready is skipped.
+Pick **All that are on**, **Claude**, **ChatGPT**, or **Gemini**. Two of those three have to be installed and signed in. If one is missing, or you do not want to use it, continue with the other two or install that one and sign in. Turn an agent off on the left when it is installed but you do not want it in the run. The other two desktop apps still have to stay installed and signed in.
 
 Under each model is a dropdown of the models your plan includes. The dashboard reads your plan from the program you signed in with, and the dropdown remembers your choice.
 
@@ -45,7 +45,7 @@ With 7 or more screenshots, a second model reads them first. It does not edit th
 
 The bar under the title is the prompt. It moves from preparing Studio through each model, the commit, and the push, and it stays full when the prompt is finished.
 
-Each model has a context bar, the same idea as Claude's. It shows how much of that model's context window is left for this prompt, as a percentage. The panel under the bar is the live thinking, then the answer.
+Each signed-in agent shows the subscription windows its desktop app reports, such as the 5-hour window and the weekly window, as percent left. The card itself is the live thinking, then the answer.
 
 When a model changes the place or `src/`, the dashboard commits that work on a branch named `agent/claude/...`, `agent/gpt/...`, or `agent/gemini/...`, merges it into `main`, and pushes `main` and that branch to the link you saved.
 
@@ -53,9 +53,7 @@ When a model changes the place or `src/`, the dashboard commits that work on a b
 
 Every failure is written to a text file in `problems/`, so you can read what happened later. **Open problems folder** on the left opens it.
 
-Grok only troubleshoots. When downloading `main`, opening Studio, starting Rojo, a model's run, the commit, or the push fails, Grok reads the problem file, fixes what it can in this folder through Cursor, and writes what it did at the bottom of that file. The dashboard then tries that step once more. Grok's own fixes are committed on `agent/grok/...`.
-
-Grok skips problems only you can fix, such as an extra Studio window, a missing place file, a signed-out program, or a missing Git name. The problem file says what to do.
+After each builder finishes, Grok reads that builder's thinking, answer, and program output. It flags a closed Studio connection, a claim that the place changed when it did not, or any other result that does not match what the builder said. Grok does not build the prompt, edit the place, or take over the run. **Check thinking** reviews the last builders again and leaves the prompt in the box for Run.
 
 ## Where each change lives
 
