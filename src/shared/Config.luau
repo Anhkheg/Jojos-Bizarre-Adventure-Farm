@@ -59,6 +59,7 @@ end
 Config.PLAZA_CFRAME = CFrame.new(0, 0, 0)
 Config.SELL_CFRAME = CFrame.new(-30, 0, 0)
 
+Config.TELEPORT_COOLDOWN = 1.5
 Config.TeleportTargets = { "Sell", "Home", "Plaza" }
 
 return Config
