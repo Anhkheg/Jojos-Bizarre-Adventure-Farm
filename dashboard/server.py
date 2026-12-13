@@ -2724,6 +2724,7 @@ def remember(record: dict, event: dict) -> None:
     if event.get("type") == "done":
         record["ok"] = bool(event.get("ok"))
         record["label"] = event.get("label") or record["label"]
+        record["finished"] = True
         save_history(record)
         return
     agent = event.get("agent")
@@ -2973,7 +2974,9 @@ class Handler(BaseHTTPRequestHandler):
             "ok": False,
             "label": "Starting",
             "agents": {},
+            "finished": False,
         }
+        save_history(record)
         try:
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream; charset=utf-8")
@@ -3032,6 +3035,10 @@ class Handler(BaseHTTPRequestHandler):
                 except OSError:
                     stop_ping.set()
         finally:
+            if not record.get("finished"):
+                record["ok"] = False
+                if not record.get("label") or record.get("label") == "Starting":
+                    record["label"] = "Stopped before it finished."
             save_history(record)
             RUN_LOCK.release()
 
