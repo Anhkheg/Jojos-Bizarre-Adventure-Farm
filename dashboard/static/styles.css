@@ -494,7 +494,9 @@ input::placeholder, textarea::placeholder { color: var(--dim); }
 }
 .history-row:hover { background: #161616; }
 .history-row .when, .history-row .mode { color: var(--dim); font-family: var(--mono); font-size: 12px; }
-.history-row .result { color: var(--muted); font-size: 12px; }
+.history-row .prompt { min-width: 0; white-space: pre-wrap; }
+.history-row .result { color: var(--muted); font-size: 12px; white-space: normal; }
+.history-row.is-fail .result { color: var(--warn); }
 .history-detail {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

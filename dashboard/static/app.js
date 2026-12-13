@@ -516,6 +516,7 @@ function onEvent(event) {
     return;
   }
   if (event.type === "done") {
+    state.settled = true;
     state.running = false;
     state.finished = true;
     $("stop").hidden = true;
@@ -767,6 +768,7 @@ async function runPrompt() {
   fitPrompt();
   state.running = true;
   state.finished = false;
+  state.settled = false;
   state.grokUsed = false;
   state.relayAgent = "";
   state.mode = mode();
@@ -814,14 +816,29 @@ async function runPrompt() {
   } catch (error) {
     if (error.name !== "AbortError") onEvent({ type: "done", ok: false, label: "The dashboard lost the prompt stream." });
   } finally {
-    if (state.running) {
-      state.running = false;
-      $("stop").hidden = true;
-      $("run").hidden = false;
-      updateHint();
-    }
-    poll();
+    await settleRun();
   }
+}
+
+async function settleRun() {
+  if (!state.settled) {
+    state.running = false;
+    state.finished = true;
+    $("stop").hidden = true;
+    $("run").hidden = false;
+    $("progress").classList.add("is-error");
+    if ($("progress-label").textContent === "Starting") {
+      $("progress-label").textContent = "Stopped before it finished.";
+    }
+    clearCurrentPrompt();
+    updateHint();
+  }
+  await loadHistory();
+  if (!state.settled) {
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    await loadHistory();
+  }
+  poll();
 }
 
 async function stopPrompt() {
@@ -1067,7 +1084,7 @@ async function loadHistory() {
   for (const item of items) {
     const row = document.createElement("button");
     row.type = "button";
-    row.className = "history-row";
+    row.className = "history-row" + (item.ok === false && item.label !== "Starting" ? " is-fail" : "");
     row.innerHTML = `<span class="when"></span><span class="mode"></span><span class="prompt"></span><span class="result"></span>`;
     row.querySelector(".when").textContent = item.ts ? item.ts.replace("T", " ") : "";
     row.querySelector(".mode").textContent = MODE_NAMES[item.mode] || NAMES[item.mode] || item.mode || "";
