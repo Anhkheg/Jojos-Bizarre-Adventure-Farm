@@ -71,6 +71,7 @@ local function wire(gui: ScreenGui)
 	local teleport = remotes:WaitForChild("Teleport") :: RemoteEvent
 
 	local topBar = gui:WaitForChild("TopBar")
+	local lastTeleportAt = -Config.TELEPORT_COOLDOWN
 	for _, name in Config.TeleportTargets do
 		local button = topBar:FindFirstChild(name .. "Button") :: TextButton?
 		if button then
@@ -79,6 +80,11 @@ local function wire(gui: ScreenGui)
 				for _, panelName in MENU do
 					gui[panelName .. "Panel"].Visible = false
 				end
+				local now = os.clock()
+				if now - lastTeleportAt < Config.TELEPORT_COOLDOWN then
+					return
+				end
+				lastTeleportAt = now
 				teleport:FireServer(name)
 			end)
 		end
@@ -97,6 +103,38 @@ local function wire(gui: ScreenGui)
 		end
 	end
 
+	local function wirePreviewButtons(panel: Frame, panelTitle: string)
+		local content = panel:FindFirstChild("Content")
+		local footer = panel:FindFirstChildOfClass("TextLabel")
+		local defaultFooter = footer and footer.Text or ""
+		local noticeToken = 0
+		if not content then
+			return
+		end
+		for _, card in content:GetChildren() do
+			local previewBtn = card:FindFirstChild("PreviewPrice")
+			if previewBtn and previewBtn:IsA("GuiButton") then
+				hoverBounce(previewBtn)
+				local itemLabel = card:FindFirstChild("ItemName")
+				local itemName = if itemLabel and itemLabel:IsA("TextLabel") then itemLabel.Text else card.Name
+				previewBtn.Activated:Connect(function()
+					local priceText = if previewBtn:IsA("TextButton") then previewBtn.Text else ""
+					print(string.format("[%s] Preview only: %s (%s) - purchases coming soon", panelTitle, itemName, priceText))
+					if footer then
+						noticeToken += 1
+						local myToken = noticeToken
+						footer.Text = string.format("%s (%s) • Purchases coming soon", itemName, priceText)
+						task.delay(1.6, function()
+							if noticeToken == myToken and footer.Parent then
+								footer.Text = defaultFooter
+							end
+						end)
+					end
+				end)
+			end
+		end
+	end
+
 	local menu = gui:WaitForChild("LeftMenu")
 	for _, name in MENU do
 		local button = menu:FindFirstChild(name .. "Button") :: TextButton?
@@ -108,9 +146,13 @@ local function wire(gui: ScreenGui)
 			end)
 			local close = panel:FindFirstChild("CloseButton", true) :: TextButton?
 			if close then
+				hoverBounce(close)
 				close.Activated:Connect(function()
 					panel.Visible = false
 				end)
+			end
+			if name == "Shop" or name == "Store" then
+				wirePreviewButtons(panel, name)
 			end
 		end
 	end

@@ -7,8 +7,6 @@ local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Co
 
 local PlotService = {}
 
-local TELEPORT_COOLDOWN = 1.5
-
 local plotsFolder: Folder
 local playerPlot: { [Player]: Model } = {}
 local lastTeleport: { [Player]: number } = {}
@@ -48,14 +46,21 @@ local function claimPlot(player: Player): Model?
 	return nil
 end
 
+local function resetPlot(plot: Model)
+	plot:SetAttribute("OwnerUserId", 0)
+	setOwnerLabel(plot, "Unclaimed Plot")
+	local standPads = plot:FindFirstChild("StandPads")
+	if standPads then
+		for _, pad in standPads:GetChildren() do
+			pad:SetAttribute("StandId", "")
+		end
+	end
+end
+
 local function releasePlot(player: Player)
 	local plot = playerPlot[player]
 	if plot then
-		plot:SetAttribute("OwnerUserId", 0)
-		setOwnerLabel(plot, "Unclaimed Plot")
-		for _, pad in (plot:FindFirstChild("StandPads") :: Folder):GetChildren() do
-			pad:SetAttribute("StandId", "")
-		end
+		resetPlot(plot)
 	end
 	playerPlot[player] = nil
 	lastTeleport[player] = nil
@@ -96,6 +101,13 @@ end
 function PlotService.start(plots: Folder)
 	plotsFolder = plots
 
+	for i = 1, Config.PLOT_COUNT do
+		local plot = plotsFolder:FindFirstChild("Plot" .. i)
+		if plot and plot:IsA("Model") then
+			resetPlot(plot)
+		end
+	end
+
 	local remotes = getRemotes()
 	local teleportRemote = remotes:FindFirstChild("Teleport") :: RemoteEvent?
 	if not teleportRemote then
@@ -110,7 +122,7 @@ function PlotService.start(plots: Folder)
 			return
 		end
 		local now = os.clock()
-		if lastTeleport[player] and now - lastTeleport[player] < TELEPORT_COOLDOWN then
+		if lastTeleport[player] and now - lastTeleport[player] < Config.TELEPORT_COOLDOWN then
 			return
 		end
 		lastTeleport[player] = now
@@ -121,13 +133,15 @@ function PlotService.start(plots: Folder)
 		if playerPlot[player] or player.Parent ~= Players or not claimPlot(player) then
 			return
 		end
-		local leaderstats = Instance.new("Folder")
-		leaderstats.Name = "leaderstats"
-		local cash = Instance.new("IntValue")
-		cash.Name = "Cash"
-		cash.Value = 0
-		cash.Parent = leaderstats
-		leaderstats.Parent = player
+		if not player:FindFirstChild("leaderstats") then
+			local leaderstats = Instance.new("Folder")
+			leaderstats.Name = "leaderstats"
+			local cash = Instance.new("IntValue")
+			cash.Name = "Cash"
+			cash.Value = 0
+			cash.Parent = leaderstats
+			leaderstats.Parent = player
+		end
 
 		player.CharacterAdded:Connect(function(character)
 			-- Spawn on the player's own plot.
