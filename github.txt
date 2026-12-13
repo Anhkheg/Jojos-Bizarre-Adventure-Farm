@@ -1,0 +1,5 @@
+# Paste the GitHub clone link for this game on its own line.
+# Example:
+# https://github.com/your-name/your-game.git
+
+https://github.com/Anhkheg/Jojos-Bizarre-Adventure-Farm.git

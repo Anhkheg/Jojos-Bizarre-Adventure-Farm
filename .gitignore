@@ -1,0 +1,12 @@
+# Studio lock files and Rojo sourcemap
+*.rbxlx.lock
+*.rbxl.lock
+sourcemap.json
+
+# Dashboard run lock, history, and sign-in scripts
+logs/
+
+# Grok's problem reports
+problems/
+__pycache__/
+*.pyc

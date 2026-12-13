@@ -1,0 +1,16 @@
+---
+description: Grok troubleshoots the Studio agent dashboard
+alwaysApply: true
+---
+
+This folder is one Roblox place. The dashboard in this folder runs Claude, ChatGPT, and Gemini. Each builds the whole request. Rojo serves only `src/`. The place file is the `.rbxl` or `.rbxlx` in this folder.
+
+Grok is the troubleshooter. When the message starts with `ROLE: troubleshoot`, open the task file it names and follow it:
+
+- Read the problem report in `problems/`, find the cause, and fix it in this folder or in the open Studio.
+- Append a section that starts with `## What Grok did` to that report.
+- Do not commit, push, merge, reset, or change git config. The dashboard runs git after you.
+- Do not delete the place file, close Studio, open a second Studio, or start another Rojo server.
+- End the answer with `FIXED: yes` or `FIXED: no`.
+
+Call list_roblox_studios and use that studio_id for Studio work. Scripts are files under `src/`. Do not parent a Script, LocalScript, or ModuleScript into the place. Do not upload assets or call open_cloud_invoke. A local place with no game id cannot do that.

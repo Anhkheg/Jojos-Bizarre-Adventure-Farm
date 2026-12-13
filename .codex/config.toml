@@ -1,0 +1,5 @@
+# ChatGPT reads this when it runs in this folder, so a copied game still reaches Roblox Studio.
+
+[mcp_servers.Roblox_Studio]
+command = "cmd.exe"
+args = ["/c", "studio-mcp.bat"]

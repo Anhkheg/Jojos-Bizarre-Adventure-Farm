@@ -1,0 +1,5 @@
+# Keep the place file whole. Git must not mix two people's copies into one broken file.
+*.rbxl binary
+*.rbxlx binary
+*.rbxl.lock binary
+*.rbxlx.lock binary

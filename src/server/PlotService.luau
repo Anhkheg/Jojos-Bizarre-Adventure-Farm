@@ -1,0 +1,148 @@
+-- Assigns each of the 6 plots to a player, spawns them there, and handles
+-- the top-bar teleport buttons (Sell / Home / Plaza).
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
+
+local PlotService = {}
+
+local TELEPORT_COOLDOWN = 1.5
+
+local plotsFolder: Folder
+local playerPlot: { [Player]: Model } = {}
+local lastTeleport: { [Player]: number } = {}
+
+local function getRemotes(): Folder
+	local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+	if not remotes then
+		remotes = Instance.new("Folder")
+		remotes.Name = "Remotes"
+		remotes.Parent = ReplicatedStorage
+	end
+	return remotes
+end
+
+local function setOwnerLabel(plot: Model, text: string)
+	local post = plot:FindFirstChild("SignPost")
+	local sign = post and post:FindFirstChild("Sign")
+	local label = sign and sign:FindFirstChild("OwnerLabel")
+	if label and label:IsA("TextLabel") then
+		label.Text = text
+	end
+end
+
+local function claimPlot(player: Player): Model?
+	for i = 1, Config.PLOT_COUNT do
+		local plot = plotsFolder:FindFirstChild("Plot" .. i)
+		if plot and plot:GetAttribute("OwnerUserId") == 0 then
+			plot:SetAttribute("OwnerUserId", player.UserId)
+			player:SetAttribute("PlotIndex", i)
+			setOwnerLabel(plot, player.DisplayName .. "'s Plot")
+			playerPlot[player] = plot
+			return plot
+		end
+	end
+	warn("No free plot for", player.Name)
+	return nil
+end
+
+local function releasePlot(player: Player)
+	local plot = playerPlot[player]
+	if plot then
+		plot:SetAttribute("OwnerUserId", 0)
+		setOwnerLabel(plot, "Unclaimed Plot")
+		for _, pad in (plot:FindFirstChild("StandPads") :: Folder):GetChildren() do
+			pad:SetAttribute("StandId", "")
+		end
+	end
+	playerPlot[player] = nil
+	lastTeleport[player] = nil
+end
+
+local function targetCFrame(player: Player, target: string): CFrame?
+	if target == "Home" then
+		local plot = playerPlot[player]
+		local spawnPart = plot and plot:FindFirstChild("PlotSpawn")
+		if spawnPart and spawnPart:IsA("BasePart") then
+			return spawnPart.CFrame
+		end
+	elseif target == "Plaza" then
+		return Config.PLAZA_CFRAME * CFrame.new(0, 3, 8)
+	elseif target == "Sell" then
+		return Config.SELL_CFRAME * CFrame.new(0, 2, 8)
+	end
+	return nil
+end
+
+local function teleport(player: Player, target: string)
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if not (root and humanoid and humanoid.Health > 0) then
+		return
+	end
+	local cf = targetCFrame(player, target)
+	if cf then
+		character:PivotTo(cf + Vector3.new(0, humanoid.HipHeight + 3, 0))
+	end
+end
+
+function PlotService.getPlot(player: Player): Model?
+	return playerPlot[player]
+end
+
+function PlotService.start(plots: Folder)
+	plotsFolder = plots
+
+	local remotes = getRemotes()
+	local teleportRemote = remotes:FindFirstChild("Teleport") :: RemoteEvent?
+	if not teleportRemote then
+		local r = Instance.new("RemoteEvent")
+		r.Name = "Teleport"
+		r.Parent = remotes
+		teleportRemote = r
+	end
+
+	(teleportRemote :: RemoteEvent).OnServerEvent:Connect(function(player: Player, target: unknown)
+		if typeof(target) ~= "string" or not table.find(Config.TeleportTargets, target) then
+			return
+		end
+		local now = os.clock()
+		if lastTeleport[player] and now - lastTeleport[player] < TELEPORT_COOLDOWN then
+			return
+		end
+		lastTeleport[player] = now
+		teleport(player, target)
+	end)
+
+	local function onPlayerAdded(player: Player)
+		local leaderstats = Instance.new("Folder")
+		leaderstats.Name = "leaderstats"
+		local cash = Instance.new("IntValue")
+		cash.Name = "Cash"
+		cash.Value = 0
+		cash.Parent = leaderstats
+		leaderstats.Parent = player
+
+		claimPlot(player)
+
+		player.CharacterAdded:Connect(function(character)
+			-- Spawn on the player's own plot.
+			character:WaitForChild("HumanoidRootPart")
+			task.defer(teleport, player, "Home")
+		end)
+		if player.Character then
+			task.defer(teleport, player, "Home")
+		end
+	end
+
+	Players.PlayerAdded:Connect(onPlayerAdded)
+	for _, player in Players:GetPlayers() do
+		task.spawn(onPlayerAdded, player)
+	end
+	Players.PlayerRemoving:Connect(releasePlot)
+end
+
+
+return PlotService

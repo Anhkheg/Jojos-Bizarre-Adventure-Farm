@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Studio agents</title>
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+  <link rel="apple-touch-icon" href="/icon-192.png">
+  <link rel="manifest" href="/app.webmanifest">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Instrument+Serif&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="shell">
+    <nav class="rail" aria-label="Sections">
+      <div class="mark" aria-hidden="true"><span></span><span></span><span></span></div>
+      <button type="button" id="nav-work" class="rail-btn is-on" aria-pressed="true" title="Prompt">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14M5 12h14M5 18h9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        <span class="sr-only">Prompt</span>
+      </button>
+      <button type="button" id="nav-history" class="rail-btn" aria-pressed="false" title="History">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 8.5V12l2.5 2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        <span class="sr-only">History</span>
+      </button>
+    </nav>
+
+    <aside class="filters">
+      <p class="eyebrow">Roblox Studio</p>
+      <h1 class="serif">Agents</h1>
+
+      <section class="filter-block">
+        <h2 class="eyebrow">Run with</h2>
+        <div class="choices" role="radiogroup" aria-label="Which agents run">
+          <label class="choice">
+            <input type="radio" name="mode" value="all" checked>
+            <span class="choice-copy">
+              <span class="choice-name">All three</span>
+              <span class="choice-role">Claude, then ChatGPT, then Gemini</span>
+            </span>
+          </label>
+          <div class="choice-wrap">
+            <label class="choice">
+              <input type="radio" name="mode" value="claude">
+              <span class="choice-copy">
+                <span class="choice-name"><i class="agent-dot claude"></i>Claude<span class="plan" id="claude-plan"></span></span>
+                <span class="mini-usage"><span class="mono" id="rail-claude-label">0 / 200k</span><span class="track"><span class="fill" id="rail-claude-fill"></span></span></span>
+              </span>
+            </label>
+            <label class="model-field"><span class="sr-only">Claude model</span><select id="model-claude" class="model-select" disabled><option>Checking</option></select></label>
+          </div>
+          <div class="choice-wrap">
+            <label class="choice">
+              <input type="radio" name="mode" value="gpt">
+              <span class="choice-copy">
+                <span class="choice-name"><i class="agent-dot gpt"></i>ChatGPT<span class="plan" id="gpt-plan"></span></span>
+                <span class="mini-usage"><span class="mono" id="rail-gpt-label">0 / 272k</span><span class="track"><span class="fill" id="rail-gpt-fill"></span></span></span>
+              </span>
+            </label>
+            <label class="model-field"><span class="sr-only">ChatGPT model</span><select id="model-gpt" class="model-select" disabled><option>Checking</option></select></label>
+          </div>
+          <div class="choice-wrap">
+            <label class="choice">
+              <input type="radio" name="mode" value="gemini">
+              <span class="choice-copy">
+                <span class="choice-name"><i class="agent-dot gemini"></i>Gemini<span class="plan" id="gemini-plan"></span></span>
+                <span class="mini-usage"><span class="mono" id="rail-gemini-label">0 / 1m</span><span class="track"><span class="fill" id="rail-gemini-fill"></span></span></span>
+              </span>
+            </label>
+            <label class="model-field"><span class="sr-only">Gemini model</span><select id="model-gemini" class="model-select" disabled><option>Checking</option></select></label>
+          </div>
+        </div>
+      </section>
+
+      <section class="filter-block">
+        <h2 class="eyebrow">Troubleshooter</h2>
+        <p class="meta fixer"><i class="agent-dot grok"></i><span id="grok-line">Grok · checking</span></p>
+        <p class="meta" id="problems-line">No problems so far</p>
+        <button type="button" id="open-problems" class="text-btn">Open problems folder</button>
+      </section>
+
+      <section class="filter-block">
+        <h2 class="eyebrow">This place</h2>
+        <p class="meta" id="place-line">No place file yet</p>
+        <label class="field">
+          <span class="eyebrow">GitHub</span>
+          <input id="github" type="url" placeholder="https://github.com/you/game.git" autocomplete="off" spellcheck="false">
+        </label>
+        <button type="button" id="save-github" class="text-btn">Save link</button>
+        <button type="button" id="pull" class="text-btn">Pull from GitHub</button>
+        <p class="meta" id="pull-line" hidden></p>
+        <div id="pull-decision" class="pull-decision" hidden>
+          <ul id="pull-files"></ul>
+          <button type="button" id="pull-keep" class="text-btn">Keep them, push, then pull</button>
+          <button type="button" id="pull-discard" class="text-btn danger">Delete them and pull</button>
+        </div>
+        <p class="meta" id="studio-line">Studio</p>
+        <p class="meta rojo-row"><span class="light" id="rojo-light" data-on="false" aria-hidden="true"></span><span id="rojo-line">Rojo</span></p>
+        <p class="meta" id="rojo-note" hidden></p>
+        <button type="button" id="rojo-toggle" class="text-btn">Stop Rojo</button>
+      </section>
+
+      <section class="filter-block" id="git-block">
+        <h2 class="eyebrow">Git</h2>
+        <p class="meta" id="git-ready" hidden></p>
+        <form id="git-form">
+          <label class="field">
+            <span class="eyebrow">Name</span>
+            <input id="git-name" type="text" autocomplete="name" maxlength="80">
+          </label>
+          <label class="field">
+            <span class="eyebrow">Email</span>
+            <input id="git-email" type="email" autocomplete="email">
+          </label>
+          <button type="submit" class="text-btn">Save Git identity</button>
+          <p class="warn" id="git-error" hidden></p>
+        </form>
+      </section>
+    </aside>
+
+    <main class="main">
+      <header class="top">
+        <div class="top-row">
+          <h2 class="serif" id="place-title">Studio agents</h2>
+          <div class="pills">
+            <span class="pill" id="studio-pill">Studio closed</span>
+            <span class="pill"><span class="light" id="rojo-pill-light" data-on="false" aria-hidden="true"></span><span id="rojo-pill">Rojo</span></span>
+          </div>
+        </div>
+        <div class="progress is-busy" id="progress">
+          <div class="progress-meta">
+            <span id="progress-label">Checking this PC</span>
+            <span class="mono" id="progress-pct"></span>
+          </div>
+          <div class="track" id="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Prompt progress">
+            <div class="fill" id="progress-fill"></div>
+          </div>
+          <p class="activity" id="activity"></p>
+        </div>
+      </header>
+
+      <div id="work" class="work">
+        <section id="gate" class="gate" aria-label="Sign in">
+          <div class="gate-intro">
+            <h2 class="serif" id="gate-title">Sign in on this PC</h2>
+            <p class="lede" id="gate-lede">The dashboard looks for Claude, ChatGPT, Gemini, and Grok. A window opens only when a program is already installed and signed out.</p>
+          </div>
+          <div class="gate-grid">
+            <article class="gate-card" id="gate-claude" data-agent="claude">
+              <header><span class="mono">01</span><h3>Claude</h3><p>Builds</p></header>
+              <p class="status-pill" id="gate-claude-pill">Checking</p>
+              <p class="meta" id="gate-claude-detail"></p>
+              <button type="button" class="text-btn" id="gate-claude-login" hidden>Sign in</button>
+            </article>
+            <article class="gate-card" id="gate-gpt" data-agent="gpt">
+              <header><span class="mono">02</span><h3>ChatGPT</h3><p>Builds</p></header>
+              <p class="status-pill" id="gate-gpt-pill">Checking</p>
+              <p class="meta" id="gate-gpt-detail"></p>
+              <button type="button" class="text-btn" id="gate-gpt-login" hidden>Sign in</button>
+            </article>
+            <article class="gate-card" id="gate-gemini" data-agent="gemini">
+              <header><span class="mono">03</span><h3>Gemini</h3><p>Builds</p></header>
+              <p class="status-pill" id="gate-gemini-pill">Checking</p>
+              <p class="meta" id="gate-gemini-detail"></p>
+              <button type="button" class="text-btn" id="gate-gemini-login" hidden>Sign in</button>
+            </article>
+            <article class="gate-card" id="gate-grok" data-agent="grok">
+              <header><span class="mono">04</span><h3>Grok</h3><p>Fixes problems</p></header>
+              <p class="status-pill" id="gate-grok-pill">Checking</p>
+              <p class="meta" id="gate-grok-detail"></p>
+              <button type="button" class="text-btn" id="gate-grok-login" hidden>Sign in</button>
+            </article>
+          </div>
+          <div class="gate-actions">
+            <button type="button" id="refresh" class="text-btn">Check again</button>
+            <button type="button" id="enter" class="run" disabled>Open the workspace</button>
+          </div>
+        </section>
+
+        <div id="stage" class="stage" hidden>
+          <div class="panels" id="panels"></div>
+
+          <footer class="composer">
+            <div class="chips">
+              <button type="button" data-chip="Build a small spawn platform">Build a small spawn platform</button>
+              <button type="button" data-chip="Add a server cooldown to the tool">Add a server cooldown to the tool</button>
+              <button type="button" data-chip="A play button in the bottom right">A play button in the bottom right</button>
+            </div>
+            <div class="composer-box" id="composer-box">
+              <div id="attachments" class="attachments" hidden></div>
+              <label class="sr-only" for="prompt">Prompt</label>
+              <textarea id="prompt" rows="3" maxlength="16000" placeholder="Describe the change. Ctrl+V pastes a screenshot. Enter sends it."></textarea>
+              <div class="composer-bar">
+                <div>
+                  <p id="hint"></p>
+                  <p id="block-reason" class="warn" hidden></p>
+                </div>
+                <div class="composer-actions">
+                  <input id="file" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden>
+                  <button type="button" id="attach" class="text-btn">Attach</button>
+                  <button type="button" id="stop" class="text-btn" hidden>Stop</button>
+                  <button type="button" id="run" class="run">Run</button>
+                </div>
+              </div>
+            </div>
+            <div id="paste-menu" class="paste-menu" hidden role="menu">
+              <button type="button" id="paste-image">Paste</button>
+            </div>
+          </footer>
+        </div>
+      </div>
+
+      <section id="history" class="history" hidden aria-label="History">
+        <h2 class="serif">Past prompts</h2>
+        <p class="lede" id="history-empty">Prompts you run show up here, including each agent's thinking.</p>
+        <div id="history-list"></div>
+      </section>
+    </main>
+  </div>
+
+  <template id="panel-template">
+    <article class="panel">
+      <header class="panel-h">
+        <span class="mono step"></span>
+        <div>
+          <h3 class="panel-name"></h3>
+          <p class="role"><span class="panel-role"></span> <span class="model"></span></p>
+        </div>
+        <span class="phase-pill">Idle</span>
+      </header>
+      <div class="usage">
+        <div class="usage-row"><span class="eyebrow">Usage</span><span class="mono usage-label">0</span></div>
+        <div class="track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="fill"></div></div>
+      </div>
+      <div class="panel-body">
+        <div class="empty"><p class="serif"></p></div>
+        <div class="stream" hidden>
+          <section class="think" hidden>
+            <div class="think-h"><span class="dot"></span><span>Thinking</span><span class="mono elapsed"></span></div>
+            <pre class="think-text"></pre>
+          </section>
+          <section class="answer" hidden>
+            <div class="answer-h">Answer</div>
+            <pre class="answer-text"></pre>
+          </section>
+          <ul class="tools"></ul>
+          <pre class="log-text" hidden></pre>
+          <p class="git-note"></p>
+        </div>
+      </div>
+    </article>
+  </template>
+
+  <p id="live" class="sr-only" aria-live="polite"></p>
+  <script src="/app.js"></script>
+</body>
+</html>
