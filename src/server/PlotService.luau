@@ -43,7 +43,8 @@ local function claimPlot(player: Player): Model?
 			return plot
 		end
 	end
-	warn("No free plot for", player.Name)
+	-- The local file has no matchmaking settings. Never share an occupied plot.
+	player:Kick("All six plots are taken. Please join another server.")
 	return nil
 end
 
@@ -70,7 +71,7 @@ local function targetCFrame(player: Player, target: string): CFrame?
 	elseif target == "Plaza" then
 		return Config.PLAZA_CFRAME * CFrame.new(0, 3, 8)
 	elseif target == "Sell" then
-		return Config.SELL_CFRAME * CFrame.new(0, 2, 8)
+		return Config.SELL_CFRAME * CFrame.new(0, 1.6, 3)
 	end
 	return nil
 end
@@ -117,6 +118,9 @@ function PlotService.start(plots: Folder)
 	end)
 
 	local function onPlayerAdded(player: Player)
+		if playerPlot[player] or player.Parent ~= Players or not claimPlot(player) then
+			return
+		end
 		local leaderstats = Instance.new("Folder")
 		leaderstats.Name = "leaderstats"
 		local cash = Instance.new("IntValue")
@@ -124,8 +128,6 @@ function PlotService.start(plots: Folder)
 		cash.Value = 0
 		cash.Parent = leaderstats
 		leaderstats.Parent = player
-
-		claimPlot(player)
 
 		player.CharacterAdded:Connect(function(character)
 			-- Spawn on the player's own plot.
