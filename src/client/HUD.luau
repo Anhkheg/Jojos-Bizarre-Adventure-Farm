@@ -251,18 +251,40 @@ local function wire(gui: ScreenGui)
 				stroke.Color = accent
 				stroke.Parent = card
 
-				if item.form>1 then
+				if item.form > 1 then
+					local tier = formData.tier
+					local isHigh = tier == "Transcendent" or tier == "Divine" or tier == "Exclusive" or tier == "Fusion"
 					local gradient = Instance.new("UIGradient")
-					gradient.Color = ColorSequence.new({
-						ColorSequenceKeypoint.new(0,Color3.fromRGB(24,14,51)),
-						ColorSequenceKeypoint.new(.5,accent:Lerp(Color3.new(0,0,0),.36)),
-						ColorSequenceKeypoint.new(1,Color3.fromRGB(29,14,63)),
-					})
-					card.BackgroundColor3 = Color3.new(1,1,1)
-					gradient.Rotation = 35
-					gradient.Offset = Vector2.new(-.54,0)
+					if tier == "Transcendent" then
+						gradient.Color = ColorSequence.new({
+							ColorSequenceKeypoint.new(0, Color3.fromRGB(16, 10, 42)),
+							ColorSequenceKeypoint.new(0.35, accent:Lerp(Color3.new(1, 1, 1), 0.15)),
+							ColorSequenceKeypoint.new(0.65, Color3.fromRGB(38, 14, 72)),
+							ColorSequenceKeypoint.new(1, accent:Lerp(Color3.new(0, 0, 0), 0.25)),
+						})
+					elseif isHigh then
+						gradient.Color = ColorSequence.new({
+							ColorSequenceKeypoint.new(0, Color3.fromRGB(20, 12, 46)),
+							ColorSequenceKeypoint.new(0.5, accent:Lerp(Color3.new(0, 0, 0), 0.18)),
+							ColorSequenceKeypoint.new(1, Color3.fromRGB(26, 12, 58)),
+						})
+					else
+						gradient.Color = ColorSequence.new({
+							ColorSequenceKeypoint.new(0, Color3.fromRGB(24, 14, 51)),
+							ColorSequenceKeypoint.new(0.5, accent:Lerp(Color3.new(0, 0, 0), 0.36)),
+							ColorSequenceKeypoint.new(1, Color3.fromRGB(29, 14, 63)),
+						})
+					end
+					card.BackgroundColor3 = Color3.new(1, 1, 1)
+					gradient.Rotation = tier == "Transcendent" and 45 or 35
+					gradient.Offset = Vector2.new(-0.54, 0)
 					gradient.Parent = card
-					TweenService:Create(gradient,TweenInfo.new(formData.tier=="Transcendent" and .9 or 2.3,Enum.EasingStyle.Sine,Enum.EasingDirection.InOut,-1,true),{Offset=Vector2.new(.54,0)}):Play()
+					local period = tier == "Transcendent" and 0.85 or isHigh and 1.35 or 2.3
+					TweenService:Create(gradient, TweenInfo.new(period, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Offset = Vector2.new(0.54, 0) }):Play()
+					if isHigh then
+						stroke.Thickness = tier == "Transcendent" and 3 or 2.5
+						TweenService:Create(stroke, TweenInfo.new(period, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Color = accent:Lerp(Color3.new(1, 1, 1), 0.65) }):Play()
+					end
 				end
 
 				local mutLabel = Instance.new("TextLabel")
