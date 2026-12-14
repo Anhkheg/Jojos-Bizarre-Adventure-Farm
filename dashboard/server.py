@@ -3117,11 +3117,11 @@ def execute(mode: str, prompt: str, images: list, models: dict, emit_out, skip: 
                     if leader in ready and ready[0] != leader:
                         ready.remove(leader)
                         ready.insert(0, leader)
-                last = [agent for agent in named_agents(prompt, LAST_PHRASES) if agent in ready]
-                if len(last) == 1 and len(ready) > 1 and ready[-1] != last[0]:
-                    ready.remove(last[0])
-                    ready.append(last[0])
-                    note += f" {LABELS[last[0]]} is last, because the prompt said so."
+                closing = [agent for agent in named_agents(prompt, LAST_PHRASES) if agent in ready]
+                if len(closing) == 1 and len(ready) > 1 and ready[-1] != closing[0]:
+                    ready.remove(closing[0])
+                    ready.append(closing[0])
+                    note += f" {LABELS[closing[0]]} is last, because the prompt said so."
             elif len(only) == 1 and only[0] not in ready:
                 note = (
                     f"The prompt says only {LABELS[only[0]]}, but this run is set to "
