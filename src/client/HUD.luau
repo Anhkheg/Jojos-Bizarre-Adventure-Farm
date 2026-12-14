@@ -10,6 +10,7 @@ local playerGui = player:WaitForChild("PlayerGui")
 local HUD = {}
 
 local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
+local Atlas = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Atlas"))
 local MENU = { "Inventory", "Shop", "Store" }
 
 local function hoverBounce(button: GuiButton)
@@ -38,8 +39,8 @@ local function fitToScreen(gui: ScreenGui)
 		end
 		local touch = UserInputService.PreferredInput == Enum.PreferredInput.Touch
 		local compact = size.Y < 470
-		gui.TopBar.Fit.Scale = math.min(1, (size.X - 32) / 720, size.Y / 450)
-		gui.LeftMenu.Fit.Scale = math.min(0.94, size.Y / 590, size.X / 534)
+		gui.TopBar.Fit.Scale = math.min(0.76, (size.X - 32) / 920, size.Y / 620)
+		gui.LeftMenu.Fit.Scale = math.min(0.78, size.Y / 700, size.X / 620)
 		gui.LeftMenu.Position = UDim2.new(0, 12, touch and 0.42 or 0.5, 0)
 		gui.CashDisplay.Fit.Scale = math.min(1, size.X / 510, size.Y / 420)
 		gui.CashDisplay.Position = touch and UDim2.new(0.5, 0, 1, -8) or UDim2.new(1, -16, 1, -16)
@@ -155,6 +156,172 @@ local function wire(gui: ScreenGui)
 				wirePreviewButtons(panel, name)
 			end
 		end
+	end
+
+	-- Inventory panel follows player.OwnedStands
+	local invPanel = gui:FindFirstChild("InventoryPanel") :: Frame?
+	if invPanel then
+		local content = invPanel:FindFirstChild("Content") :: ScrollingFrame?
+		local emptyText = invPanel:FindFirstChild("EmptyText") :: TextLabel?
+		local emptyGlyph = invPanel:FindFirstChild("Glyph") :: Frame?
+		local header = invPanel:FindFirstChild("Header")
+		local countLabel: TextLabel? = nil
+		if header then
+			for _, child in header:GetChildren() do
+				if child:IsA("Frame") then
+					local tl = child:FindFirstChildOfClass("TextLabel")
+					if tl then
+						countLabel = tl
+						break
+					end
+				end
+			end
+		end
+		local farmRemote = ReplicatedStorage:WaitForChild("Farm") :: RemoteEvent
+
+		local function rebuildInventory()
+			if not content then return end
+			for _, child in content:GetChildren() do
+				if child:IsA("Frame") then
+					child:Destroy()
+				end
+			end
+			local owned = player:FindFirstChild("OwnedStands")
+			local entries = {}
+			if owned then
+				for _, node in owned:GetChildren() do
+					local idx = tonumber(node.Name)
+					local fam = node:GetAttribute("Family")
+					local var = node:GetAttribute("Variant")
+					local frm = node:GetAttribute("Form")
+					local slt = node:GetAttribute("Slot") or 0
+					if idx and fam and var and frm and Atlas.parts[fam] and Atlas.forms[frm] then
+						table.insert(entries, { idx = idx, family = fam, variant = var, form = frm, slot = slt })
+					end
+				end
+			end
+			table.sort(entries, function(a, b)
+				if a.form ~= b.form then return a.form > b.form end
+				return a.idx < b.idx
+			end)
+			if countLabel then
+				countLabel.Text = #entries .. (#entries == 1 and "  STAND" or "  STANDS")
+			end
+			local isEmpty = #entries == 0
+			if emptyText then emptyText.Visible = isEmpty end
+			if emptyGlyph then emptyGlyph.Visible = isEmpty end
+
+			for order, item in entries do
+				local famData = Atlas.parts[item.family]
+				local formData = Atlas.forms[item.form]
+				local duo = famData[3][item.variant]
+				local accent = Color3.fromHex(formData[2])
+				local famColor = Color3.fromHex(famData[2])
+
+				local card = Instance.new("Frame")
+				card.Name = "Stand_" .. item.idx
+				card.LayoutOrder = order
+				card.BackgroundColor3 = Color3.fromRGB(44, 32, 70)
+				card.BorderSizePixel = 0
+
+				local corner = Instance.new("UICorner")
+				corner.CornerRadius = UDim.new(0, 12)
+				corner.Parent = card
+
+				local stroke = Instance.new("UIStroke")
+				stroke.Thickness = 2
+				stroke.Color = accent
+				stroke.Parent = card
+
+				local mutLabel = Instance.new("TextLabel")
+				mutLabel.BackgroundTransparency = 1
+				mutLabel.Position = UDim2.fromOffset(6, 6)
+				mutLabel.Size = UDim2.new(1, -12, 0, 18)
+				mutLabel.Font = Enum.Font.FredokaOne
+				mutLabel.TextScaled = true
+				mutLabel.TextColor3 = accent
+				mutLabel.Text = formData[1] .. " ×" .. formData[3]
+				mutLabel.Parent = card
+				local mutInk = Instance.new("UIStroke")
+				mutInk.Thickness = 1.5
+				mutInk.Color = Color3.fromRGB(16, 12, 28)
+				mutInk.Parent = mutLabel
+
+				local standLabel = Instance.new("TextLabel")
+				standLabel.BackgroundTransparency = 1
+				standLabel.Position = UDim2.fromOffset(6, 26)
+				standLabel.Size = UDim2.new(1, -12, 0, 28)
+				standLabel.Font = Enum.Font.FredokaOne
+				standLabel.TextScaled = true
+				standLabel.TextWrapped = true
+				standLabel.TextColor3 = Color3.new(1, 1, 1)
+				standLabel.Text = duo[1]
+				standLabel.Parent = card
+				local stInk = Instance.new("UIStroke")
+				stInk.Thickness = 1.5
+				stInk.Color = Color3.fromRGB(16, 12, 28)
+				stInk.Parent = standLabel
+
+				local userLabel = Instance.new("TextLabel")
+				userLabel.BackgroundTransparency = 1
+				userLabel.Position = UDim2.fromOffset(6, 56)
+				userLabel.Size = UDim2.new(1, -12, 0, 18)
+				userLabel.Font = Enum.Font.FredokaOne
+				userLabel.TextScaled = true
+				userLabel.TextColor3 = Color3.fromRGB(220, 214, 240)
+				userLabel.Text = duo[2]
+				userLabel.Parent = card
+
+				local famLabel = Instance.new("TextLabel")
+				famLabel.BackgroundTransparency = 1
+				famLabel.Position = UDim2.fromOffset(6, 76)
+				famLabel.Size = UDim2.new(1, -12, 0, 18)
+				famLabel.Font = Enum.Font.FredokaOne
+				famLabel.TextScaled = true
+				famLabel.TextColor3 = famColor
+				famLabel.Text = famData[1]
+				famLabel.Parent = card
+
+				local btn = Instance.new("TextButton")
+				btn.Name = "EquipButton"
+				btn.AnchorPoint = Vector2.new(0.5, 1)
+				btn.Position = UDim2.new(0.5, 0, 1, -8)
+				btn.Size = UDim2.fromOffset(106, 30)
+				btn.Font = Enum.Font.FredokaOne
+				btn.TextScaled = true
+				btn.TextColor3 = Color3.fromRGB(24, 20, 48)
+				btn.BackgroundColor3 = item.slot > 0 and Color3.fromRGB(122, 245, 160) or Color3.fromRGB(255, 196, 46)
+				btn.Text = item.slot > 0 and ("SLOT " .. item.slot) or "EQUIP"
+				btn.AutoButtonColor = true
+				btn.Parent = card
+				local btnCorner = Instance.new("UICorner")
+				btnCorner.CornerRadius = UDim.new(0, 8)
+				btnCorner.Parent = btn
+
+				hoverBounce(btn)
+				btn.Activated:Connect(function()
+					farmRemote:FireServer("EquipUnit", item.idx)
+				end)
+
+				card.Parent = content
+			end
+		end
+
+		task.spawn(function()
+			local owned = player:WaitForChild("OwnedStands")
+			local function watchNode(node: Instance)
+				node.AttributeChanged:Connect(rebuildInventory)
+			end
+			owned.ChildAdded:Connect(function(child)
+				watchNode(child)
+				rebuildInventory()
+			end)
+			owned.ChildRemoved:Connect(rebuildInventory)
+			for _, child in owned:GetChildren() do
+				watchNode(child)
+			end
+			rebuildInventory()
+		end)
 	end
 
 	-- Cash display follows leaderstats.Cash

@@ -12,6 +12,55 @@ local plotsFolder: Folder
 local playerPlot: { [Player]: Model } = {}
 local lastTeleport: { [Player]: number } = {}
 
+local function formatMoney(amount: number): string
+	if amount >= 1e9 then
+		return string.format("$%.2fB", amount / 1e9)
+	elseif amount >= 1e6 then
+		return string.format("$%.2fM", amount / 1e6)
+	elseif amount >= 1e3 then
+		return string.format("$%.1fK", amount / 1e3)
+	end
+	return "$" .. tostring(math.floor(amount))
+end
+
+local function refreshLeaderboard()
+	local map = workspace:FindFirstChild("Map")
+	local plaza = map and map:FindFirstChild("Plaza")
+	local board = plaza and plaza:FindFirstChild("Leaderboard")
+	if not board then
+		return
+	end
+	local entries = {}
+	for _, player in Players:GetPlayers() do
+		local ls = player:FindFirstChild("leaderstats")
+		local cash = ls and ls:FindFirstChild("Cash") :: IntValue?
+		if cash then
+			table.insert(entries, { name = player.DisplayName, cash = cash.Value })
+		end
+	end
+	table.sort(entries, function(a, b)
+		return a.cash > b.cash
+	end)
+	for _, gui in board:GetDescendants() do
+		if gui:IsA("SurfaceGui") and gui.Name == "Artwork" then
+			for rank = 1, 5 do
+				local row = gui:FindFirstChild("Place" .. rank)
+				if row then
+					local nameSlot = row:FindFirstChild("NameSlot") :: TextLabel?
+					local scoreSlot = row:FindFirstChild("ScoreSlot") :: TextLabel?
+					local entry = entries[rank]
+					if nameSlot then
+						nameSlot.Text = entry and entry.name or "—"
+					end
+					if scoreSlot then
+						scoreSlot.Text = entry and formatMoney(entry.cash) or "—"
+					end
+				end
+			end
+		end
+	end
+end
+
 local function getRemotes(): Folder
 	local remotes = ReplicatedStorage:FindFirstChild("Remotes")
 	if not remotes then
@@ -149,16 +198,23 @@ function PlotService.start(plots: Folder)
 			cash.Value = 0
 			cash.Parent = leaderstats
 			leaderstats.Parent = player
+			cash.Changed:Connect(refreshLeaderboard)
+		else
+			local cash = player.leaderstats:FindFirstChild("Cash") :: IntValue?
+			if cash then
+				cash.Changed:Connect(refreshLeaderboard)
+			end
 		end
 
 		Farm.attach(player, playerPlot[player])
+		refreshLeaderboard()
 		player.CharacterAdded:Connect(function(character)
-			-- Spawn on the player's own plot.
+			-- Spawn on the player's own plot after default SpawnLocation placement finishes.
 			character:WaitForChild("HumanoidRootPart")
-			task.defer(teleport, player, "Home")
+			task.delay(0.2, teleport, player, "Home")
 		end)
 		if player.Character then
-			task.defer(teleport, player, "Home")
+			task.delay(0.2, teleport, player, "Home")
 		end
 	end
 
@@ -166,7 +222,11 @@ function PlotService.start(plots: Folder)
 	for _, player in Players:GetPlayers() do
 		task.spawn(onPlayerAdded, player)
 	end
-	Players.PlayerRemoving:Connect(releasePlot)
+	Players.PlayerRemoving:Connect(function(player)
+		releasePlot(player)
+		task.defer(refreshLeaderboard)
+	end)
+	refreshLeaderboard()
 end
 
 

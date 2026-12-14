@@ -8,6 +8,53 @@ local plots = workspace:WaitForChild("Plots")
 local cf, rot = CFrame.new,CFrame.Angles
 local sin,pi = math.sin, math.pi
 local actors = {}
+local lastStationOffer = {}
+local exitingOffers = {}
+local stationFlows = {}
+
+local ringTemplate = Instance.new("Model")
+do
+	local p = Instance.new("Part")
+	p.Name = "Ring"
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.Shape = Enum.PartType.Cylinder
+	p.Material = Enum.Material.Neon
+	p.Size = Vector3.new(0.22, 4.5, 4.5)
+	p.CFrame = CFrame.Angles(0, 0, pi / 2)
+	p.Parent = ringTemplate
+	ringTemplate.PrimaryPart = p
+end
+
+local burstTemplate = Instance.new("Model")
+do
+	local p = Instance.new("Part")
+	p.Name = "Burst"
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.Shape = Enum.PartType.Ball
+	p.Material = Enum.Material.Neon
+	p.Transparency = 0.25
+	p.Size = Vector3.new(2.2, 2.2, 2.2)
+	p.Parent = burstTemplate
+	burstTemplate.PrimaryPart = p
+end
+
+local function getFlows(a)
+	local list = stationFlows[a]
+	if list then return list end
+	list = {}
+	local ap = a:GetPivot()
+	for _, c in a:GetChildren() do
+		if c.Name == "Flow" and c:IsA("BasePart") then
+			table.insert(list, { part = c, x = ap:PointToObjectSpace(c.Position).X, base = c.Color })
+		end
+	end
+	stationFlows[a] = list
+	return list
+end
 local function clear(key)
 	local old = actors[key]
 	if not old then return end
@@ -65,11 +112,54 @@ local function arrow(i) return models.Arrows["Arrow"..i] end
 local function station(a,t)
 	local arrival = a:GetAttribute("Arrival")
 	local family = a:GetAttribute("Family")
-	if not arrival or not family or a:GetAttribute("Held") then clear(a) return end
+	local form = a:GetAttribute("Form")
+	local held = a:GetAttribute("Held")
+	if not arrival or not family or held then
+		if held then lastStationOffer[a] = nil end
+		clear(a)
+		return
+	end
+	local prev = lastStationOffer[a]
+	if prev and prev.arrival ~= arrival then
+		if exitingOffers[a] and exitingOffers[a].model then
+			exitingOffers[a].model:Destroy()
+		end
+		local exitModel = arrow(prev.family):Clone()
+		exitModel:ScaleTo(1.4)
+		if prev.form then
+			local c = Color3.fromHex(Atlas.forms[prev.form][2])
+			for _, part in exitModel:GetDescendants() do
+				if part.Name=="Flux" or part.Name=="Satellite" or part.Name=="CrestGem" then part.Color=c end
+			end
+		end
+		exitModel.Parent = workspace
+		exitingOffers[a] = { model = exitModel, start = t, anchor = a.Offer.CFrame }
+	end
+	lastStationOffer[a] = { arrival = arrival, family = family, form = form }
+
+	local ex = exitingOffers[a]
+	if ex then
+		local dt = t - ex.start
+		if dt >= 0.85 or not ex.model.Parent then
+			ex.model:Destroy()
+			exitingOffers[a] = nil
+		else
+			local exX = dt * 34
+			ex.model:PivotTo(ex.anchor * cf(exX, 0.65 + 0.21*sin(t*3), 0) * rot(0, t*2.5, 1.13))
+		end
+	end
+
+	local flows = getFlows(a)
+	local rolling = t < arrival
+	for _, fl in flows do
+		local wave = rolling and (0.5 + 0.5 * sin(fl.x * 0.45 + t * 14)) or (0.15 + 0.15 * sin(t * 2))
+		fl.part.Color = fl.base:Lerp(Color3.new(1, 1, 1), wave * (rolling and 0.85 or 0.25))
+	end
+
 	local s = scene(a, arrival)
 	local x = math.min(0,(t-arrival)*22)
-	local f = a.Offer.CFrame * cf(x,.21*sin(t*3),0) * rot(0,t*2,1.13)
-	show(s,"offer",arrow(family),f,nil,a:GetAttribute("Form"))
+	local f = a.Offer.CFrame * cf(x, 0.65 + .21*sin(t*3), 0) * rot(0,t*2,1.13)
+	show(s,"offer",arrow(family),f,1.4,form)
 end
 
 local function slot(pad,t,origin)
@@ -93,13 +183,18 @@ local function slot(pad,t,origin)
 	if not start or t < start or not family or not form or not models:FindFirstChild(pad:GetAttribute("StandId")) then
 		show(s,"blank",models.Blank,facing)
 		if start and family then
-			local height = 3+13*math.clamp((start-t)/1.4,0,1)^2
-			show(s,"fall",arrow(family),facing*cf(0,height,0)*rot(0,t*5,-pi/2),nil,form)
+			local frac = math.clamp((start-t)/1.4,0,1)
+			local height = 3+13*frac^2
+			show(s,"fall",arrow(family),facing*cf(0,height,0)*rot(0,t*5,-pi/2),1.2,form)
+			local ring = show(s,"summonRing",ringTemplate,facing*cf(0,-0.45,0))
+			ring.PrimaryPart.Color = Color3.fromHex(Atlas.forms[form][2])
+			ring:ScaleTo(0.4 + frac * 1.1)
 		end
 		return
 	end
 	hide(s,"blank")
 	hide(s,"fall")
+	hide(s,"summonRing")
 	local elapsed = t-start
 	local phase = elapsed % Atlas.period
 	local endTime = start+elapsed-phase+Atlas.period
@@ -119,19 +214,28 @@ local function slot(pad,t,origin)
 		hide(s,"box")
 		local fall=math.clamp((phase-2.75)/.6,0,1)
 		local glide=math.clamp((phase-3.36)/2.64,0,1)
-		local x=(pos.X+dir*(4.7+fall*1.8))*(1-glide)
+		local x=(pos.X+dir*(4.7+fall*1.8))*(1-glide)+(side*1.55)*glide
 		local y=(pad.Runner.Position.Y+.1)*(1-glide)+2.85*glide
 		local bounce = math.max(0,1-phase*3)
 		local body=origin*cf(x,y-4*bounce+.68*fall,pos.Z)*rot(0,-side*pi/2,0)
 		show(s,"foe",models.Criminal,body*rot(fall*pi/2+(hit and math.abs(thrust)*.21 or 0),0,0))
+		if hit and math.abs(thrust) > 0.72 then
+			local b = show(s,"burst",burstTemplate,body*cf(0,2.2,-0.5))
+			b.PrimaryPart.Color = Color3.fromHex(Atlas.forms[form][2])
+			b:ScaleTo(0.75 + math.abs(thrust)*0.65)
+		else
+			hide(s,"burst")
+		end
 	elseif endTime > (pad:GetAttribute("Skipped") or 0)+.01 then
 		hide(s,"foe")
+		hide(s,"burst")
 		local u=(phase-6)/4
 		local z=pos.Z+(-30-pos.Z)*u
 		show(s,"box",models.Parcel,origin*cf(side*1.55,2.86+math.max(0,1-(phase-6)*2)*sin((phase-6)*6),z))
 	else
 		hide(s,"box")
 		hide(s,"foe")
+		hide(s,"burst")
 	end
 end
 
@@ -166,7 +270,7 @@ game:GetService("RunService").PreRender:Connect(function()
 			facingCharacter=char
 			local camera=workspace.CurrentCamera
 			local view=plot.PlotSpawn.CFrame
-			camera.CFrame=CFrame.lookAt(view:PointToWorldSpace(Vector3.new(0,8,9)),a.Offer.Position)
+			camera.CFrame=CFrame.lookAt(view:PointToWorldSpace(Vector3.new(0,6.2,6.2)),a.Offer.Position+Vector3.new(0,1.4,0))
 		end
 		if not own and (workspace.CurrentCamera.CFrame.Position-plot:GetPivot().Position).Magnitude>155 then
 			clear(a)

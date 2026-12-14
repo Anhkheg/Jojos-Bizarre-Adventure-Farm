@@ -46,8 +46,27 @@ local function offer(s, saved)
 	s.station:SetAttribute("Arrival", s.ready)
 end
 
+local function syncOwnedNode(unit)
+	if unit and unit.node then
+		unit.node:SetAttribute("Slot", unit.slotIndex or 0)
+	end
+end
+
 local function setUnit(s, slot, unit, start)
+	if slot.unit and slot.unit ~= unit then
+		slot.unit.slotIndex = 0
+		syncOwnedNode(slot.unit)
+	end
+	if unit.slotIndex and unit.slotIndex > 0 and s.slots[unit.slotIndex] and s.slots[unit.slotIndex] ~= slot then
+		local prevSlot = s.slots[unit.slotIndex]
+		prevSlot.unit = nil
+		for _, k in {"StandId", "Form", "Family", "Variant", "Start", "Skipped"} do
+			prevSlot.pad:SetAttribute(k, nil)
+		end
+	end
 	slot.unit = unit
+	unit.slotIndex = slot.index
+	syncOwnedNode(unit)
 	slot.pad:SetAttribute("StandId", Atlas.key(unit.family,unit.id))
 	slot.pad:SetAttribute("Form", unit.form)
 	slot.pad:SetAttribute("Family", unit.family)
@@ -79,7 +98,21 @@ local function update(s)
 	a.Board.Face.Level.Text = "CONVEYOR LEVEL " .. s.level .. " / 20"
 	a.Board.Face.Hint.Text = held and "TAKE YOUR ARROW TO A SLOT" or 'COMPLETE A SET FOR <font color="#8AFF66">+2% CASH</font>'
 	a.Board.Face.Tag.Text = s.auto and "AUTO • SKIPPING NORMAL ARROWS" or "ROLL TO FIND A NEW ARROW"
-	a.Upgrade.Label.Line3.Text = s.level >= 20 and "MAX" or (s.level == 1 and "$1K" or "$"..s.level*1000)
+	if a:FindFirstChild("Settings") and a.Settings:FindFirstChild("Face") then
+		local settingsLabel = a.Settings.Face:FindFirstChild("Name")
+		if settingsLabel and settingsLabel:IsA("TextLabel") then
+			settingsLabel.Text = s.auto and "Auto Roll:\nON" or "Conveyor\nSettings"
+		end
+		a.Settings.Color = Color3.fromHex(s.auto and "4CE8FF" or "8EE03A")
+	end
+	local luckLeft = s.untilTime > t and math.ceil(s.untilTime - t) or 0
+	if a:FindFirstChild("Double") and a.Double:FindFirstChild("Label") then
+		a.Double.Label.Line2.Text = (luckLeft > 0 and s.boost == 2) and ("ACTIVE • " .. luckLeft .. "s") or "$199"
+	end
+	if a:FindFirstChild("Quad") and a.Quad:FindFirstChild("Label") then
+		a.Quad.Label.Line2.Text = (luckLeft > 0 and s.boost == 4) and ("ACTIVE • " .. luckLeft .. "s") or "$399"
+	end
+	a.Upgrade.Label.Line3.Text = s.level >= 20 and "MAX" or ("$" .. s.level .. "K")
 	a.Recover.Label.Line1.Text = s.previous and Atlas.parts[s.previous.family][1] or "None"
 	a.Upgrade.Upgrade.Enabled = s.level < 20
 	a.Bank.Collect.Enabled = s.bank >= 1
@@ -159,8 +192,36 @@ end
 local function activate(s, action, index)
 	local a = s.station
 	local t = now()
-	if action == "Claim" then
+	local actionName = action
+	if actionName == "Claim" then
 		claim(s)
+	elseif actionName == "EquipUnit" then
+		local unit = typeof(index) == "number" and s.owned[index]
+		if not unit then return end
+		if unit.slotIndex and unit.slotIndex > 0 then
+			tell(s, Atlas.parts[unit.family][3][unit.id][1] .. " is already on Slot " .. unit.slotIndex)
+			return
+		end
+		local targetSlot
+		for _, slot in s.slots do
+			if slot.bought and not slot.unit then
+				targetSlot = slot
+				break
+			end
+		end
+		if not targetSlot then
+			for _, slot in s.slots do
+				if slot.bought and (not targetSlot or (slot.unit and targetSlot.unit and slot.unit.form < targetSlot.unit.form)) then
+					targetSlot = slot
+				end
+			end
+		end
+		if not targetSlot then
+			tell(s, "Buy a numbered slot first to equip Stands")
+			return
+		end
+		setUnit(s, targetSlot, unit, t)
+		tell(s, "Equipped " .. Atlas.parts[unit.family][3][unit.id][1] .. " on Slot " .. targetSlot.index)
 	elseif action == "Roll" or action == "Recover" or action == "Purchase" then
 		if s.held or t < s.ready then return end
 		if action == "Roll" then
@@ -194,6 +255,16 @@ local function activate(s, action, index)
 			s.owner:SetAttribute("ArrowForm",nil)
 			a:SetAttribute("Held",false)
 			table.insert(s.owned,unit)
+			if s.ownedFolder then
+				local node = Instance.new("Configuration")
+				node.Name = tostring(#s.owned)
+				node:SetAttribute("Family", unit.family)
+				node:SetAttribute("Variant", unit.id)
+				node:SetAttribute("Form", unit.form)
+				node:SetAttribute("Slot", slot.index)
+				node.Parent = s.ownedFolder
+				unit.node = node
+			end
 			s.book:SetAttribute(Atlas.token(unit.family,unit.id,unit.form),true)
 			setUnit(s,slot,unit,t+1.4)
 			offer(s)
@@ -247,13 +318,16 @@ function Farm.attach(player, plot)
 	local book = Instance.new("Folder")
 	book.Name = "Discoveries"
 	book.Parent = player
-	local s = {owner=player, cash=player.leaderstats.Cash, book=book, station=a, slots={}, owned={},
-		bank=0, claims=0, level=1, auto=false, boost=1, untilTime=0, last=0, connections={}}
+	local ownedFolder = Instance.new("Folder")
+	ownedFolder.Name = "OwnedStands"
+	ownedFolder.Parent = player
+	local s = {owner=player, cash=player.leaderstats.Cash, book=book, ownedFolder=ownedFolder, station=a, slots={}, owned={},
+		bank=0, claims=0, level=1, auto=false, boost=1, untilTime=0, lastLuckSec=0, last=0, connections={}}
 	sessions[player] = s
 	s.cash.Value = Atlas.starter
 	for i=1,10 do
 		local pad = plot.StandPads["StandPad"..i]
-		s.slots[i] = {pad=pad}
+		s.slots[i] = {pad=pad, index=i}
 	end
 	for _,pr in plot:GetDescendants() do
 		if not pr:IsA("ProximityPrompt") then continue end
@@ -277,6 +351,11 @@ function Farm.attach(player, plot)
 				offer(s)
 				dirty = true
 			end
+			local luckSec = s.untilTime > t and math.ceil(s.untilTime - t) or 0
+			if luckSec ~= s.lastLuckSec then
+				s.lastLuckSec = luckSec
+				dirty = true
+			end
 			for _,slot in s.slots do
 				if slot.unit and not slot.pad.StandAnchor.Label.Enabled and t >= slot.nextBox - Atlas.period then dirty = true end
 				if slot.unit and t >= slot.nextBox then
@@ -293,7 +372,7 @@ end
 function Farm.use(player, action, index, from)
 	local s = sessions[player]
 	if not s or now()-s.last < .32 then return end
-	if action ~= "Claim" then
+	if action ~= "Claim" and action ~= "EquipUnit" then
 		local target = if action == "Slot" and s.slots[index] then s.slots[index].pad.StandAnchor else s.station:FindFirstChild(({Purchase="Offer",Collect="Bank"})[action] or action)
 		local prompt = target and target:FindFirstChild(action)
 		local character = player.Character
@@ -319,7 +398,9 @@ function Farm.detach(player)
 		label.Line1.TextColor3 = Color3.new(1,1,1)
 		label.Line2.TextColor3 = Color3.fromHex("FFCA52")
 	end
-	s.bank, s.level, s.previous, s.auto, s.held = 0,1,nil,false,nil
+	s.bank, s.level, s.previous, s.auto, s.held, s.untilTime, s.boost, s.lastLuckSec = 0,1,nil,false,nil,0,1,0
+	if s.ownedFolder then s.ownedFolder:Destroy() end
+	if s.book then s.book:Destroy() end
 	update(s)
 	for _,k in {"Family","Form","Held","Arrival"} do s.station:SetAttribute(k,nil) end
 	s.station.Offer.Label.Enabled = false
@@ -328,8 +409,8 @@ function Farm.detach(player)
 	end
 end
 
-remote.OnServerEvent:Connect(function(player, action)
-	if action == "Claim" then Farm.use(player,action) end
+remote.OnServerEvent:Connect(function(player, action, index)
+	if action == "Claim" or action == "EquipUnit" then Farm.use(player, action, index) end
 end)
 Players.PlayerRemoving:Connect(Farm.detach)
 return Farm
