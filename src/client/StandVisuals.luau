@@ -60,10 +60,12 @@ function FX.apply(stand,index,world)
 		for j,p in body do
 			if effect=="base" or not p:IsA("BasePart") or p.Material==Enum.Material.Neon then continue end
 			local target = black and ink or pale and white or tint
-			p.Color=p.Color:Lerp(target,blend and .32 or black and .88 or .63)
+			-- Metallic and Golden replace most of the base palette so the body reads as polished steel or gold.
+			local metal = effect=="metal"
+			p.Color=p.Color:Lerp(target,blend and .32 or black and .88 or metal and .86 or .63)
 			if shiny or pale then
-				p.Material=Enum.Material.Metal
-				p.Reflectance=.23
+				p.Material=metal and Enum.Material.Foil or Enum.Material.Metal
+				p.Reflectance=metal and .35 or .23
 			elseif effect=="ghost" then
 				p.Transparency=math.max(p.Transparency,.5)
 			elseif effect=="rainbow" then
