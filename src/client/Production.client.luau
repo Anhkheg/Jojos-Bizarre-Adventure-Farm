@@ -1,0 +1,169 @@
+-- Client-only scenery follows the replicated server timestamps. Streamed plots
+-- rejoin the same production cycle without spawning a second payout loop.
+local RS = game:GetService("ReplicatedStorage")
+local player = game:GetService("Players").LocalPlayer
+local Atlas = require(RS:WaitForChild("Shared"):WaitForChild("Atlas"))
+local models = RS:WaitForChild("StandModels")
+local plots = workspace:WaitForChild("Plots")
+local cf, rot = CFrame.new,CFrame.Angles
+local sin,pi = math.sin, math.pi
+local actors = {}
+local function clear(key)
+	local old = actors[key]
+	if not old then return end
+	for _,item in old do
+		if typeof(item) == "Instance" and item:IsA("Model") then item:Destroy() end
+	end
+	old.folder:Destroy()
+	actors[key]=nil
+end
+
+local function scene(key, serial)
+	local current = actors[key]
+	if current and current.serial == serial then return current end
+	clear(key)
+	local folder = Instance.new("Folder")
+	folder.Name = "FarmEffects"
+	folder.Parent = workspace
+	local state = {folder=folder, serial=serial}
+	actors[key] = state
+	return state
+end
+
+local function show(s, name, template, frame, scale, form)
+	local m = s[name]
+	if not m then
+		m = template:Clone()
+		if scale then m:ScaleTo(scale) end
+		if form then
+			local color = Color3.fromHex(Atlas.forms[form][2])
+			for _,part in m:GetDescendants() do
+				if part.Name=="Flux" or part.Name=="Satellite" or part.Name=="CrestGem" then part.Color=color end
+			end
+			if form > 1 then
+				local aura = Instance.new("Highlight")
+				aura.DepthMode = Enum.HighlightDepthMode.Occluded
+				aura.FillColor = color
+				aura.FillTransparency = .88
+				aura.OutlineColor = color
+				aura.OutlineTransparency = .2
+				aura.Parent = m
+			end
+		end
+		s[name] = m
+	end
+	if name ~= "pair" or not m.Parent then m:PivotTo(frame) end
+	if not m.Parent then m.Parent=s.folder end
+	return m
+end
+
+local function hide(s,key)
+	if s[key] then s[key].Parent=nil end
+end
+
+local function arrow(i) return models.Arrows["Arrow"..i] end
+local function station(a,t)
+	local arrival = a:GetAttribute("Arrival")
+	local family = a:GetAttribute("Family")
+	if not arrival or not family or a:GetAttribute("Held") then clear(a) return end
+	local s = scene(a, arrival)
+	local x = math.min(0,(t-arrival)*22)
+	local f = a.Offer.CFrame * cf(x,.21*sin(t*3),0) * rot(0,t*2,1.13)
+	show(s,"offer",arrow(family),f,nil,a:GetAttribute("Form"))
+end
+
+local function slot(pad,t,origin)
+	if not pad:GetAttribute("Bought") then clear(pad) return end
+	local start = pad:GetAttribute("Start")
+	local family,form = pad:GetAttribute("Family"),pad:GetAttribute("Form")
+	local s = scene(pad,start or "Blank")
+	local pos = origin:PointToObjectSpace(pad.StandAnchor.Position)
+	local side = math.sign(pos.X)
+	local facing = origin * cf(pos.X,pos.Y-.13,pos.Z) * rot(0,side*1.39,0)
+	if not start or t < start or not family or not form or not models:FindFirstChild(pad:GetAttribute("StandId")) then
+		show(s,"blank",models.Blank,facing)
+		if start and family then
+			local height = 3+13*math.clamp((start-t)/1.4,0,1)^2
+			show(s,"fall",arrow(family),facing*cf(0,height,0)*rot(0,t*5,-pi/2),nil,form)
+		end
+		return
+	end
+	hide(s,"blank")
+	hide(s,"fall")
+	local elapsed = t-start
+	local phase = elapsed % Atlas.period
+	local endTime = start+elapsed-phase+Atlas.period
+	local dir = -side
+	local pair = show(s,"pair",models[pad:GetAttribute("StandId")],facing,nil,form)
+	local stand=pair.Stand
+	local hit = phase>.65 and phase<2.85
+	local thrust = hit and math.sin((phase-.65)*11) or 0
+	local advance = math.clamp(math.min(phase-.32,3.4-phase)*3,0,1)
+	local pose = facing * cf(-1.02+.7*advance,.92+.15*sin(elapsed*3),.62-advance*2.3) * rot(0,-.13+thrust*.25,0)
+	stand:PivotTo(pose)
+	for j,name in {"Left","Right"} do
+		local punch = math.max(0,thrust*(j==1 and 1 or -1))
+		stand[name]:PivotTo(pose*cf((j==1 and -1 or 1)*(1.39-punch*.75),2.4+.46*punch,-.16-1.48*punch)*rot(.15*punch,0,0))
+	end
+	if phase < 6 then
+		hide(s,"box")
+		local fall=math.clamp((phase-2.75)/.6,0,1)
+		local glide=math.clamp((phase-3.36)/2.64,0,1)
+		local x=(pos.X+dir*(4.7+fall*1.8))*(1-glide)
+		local y=(pad.Runner.Position.Y+.1)*(1-glide)+2.85*glide
+		local bounce = math.max(0,1-phase*3)
+		local body=origin*cf(x,y-4*bounce+.68*fall,pos.Z)*rot(0,-side*pi/2,0)
+		show(s,"foe",models.Criminal,body*rot(fall*pi/2+(hit and math.abs(thrust)*.21 or 0),0,0))
+	elseif endTime > (pad:GetAttribute("Skipped") or 0)+.01 then
+		hide(s,"foe")
+		local u=(phase-6)/4
+		local z=pos.Z+(-30-pos.Z)*u
+		show(s,"box",models.Parcel,origin*cf(side*1.55,2.86+math.max(0,1-(phase-6)*2)*sin((phase-6)*6),z))
+	else
+		hide(s,"box")
+		hide(s,"foe")
+	end
+end
+
+local function carry(who,t)
+	local family=who:GetAttribute("ArrowFamily")
+	local char=who.Character
+	local root=char and char:FindFirstChild("HumanoidRootPart")
+	if not family or not root then clear(who) return end
+	local s=scene(who,family)
+	show(s,"held",arrow(family),root.CFrame*cf(2,.52+.12*sin(t*4),-.82)*rot(.35,0,1.27),.49,who:GetAttribute("ArrowForm"))
+end
+
+local last=0
+local facingCharacter
+game:GetService("RunService").PreRender:Connect(function()
+	local t=workspace:GetServerTimeNow()
+	if t-last < 1/40 then return end
+	last=t
+	for key in actors do
+		if not key:IsDescendantOf(game) then clear(key) end
+	end
+	for _,who in game.Players:GetPlayers() do carry(who,t) end
+	for _,plot in plots:GetChildren() do
+		local a=plot:FindFirstChild("ArrowStation")
+		if not a or not plot:FindFirstChild("StandPads") then continue end
+		local own=plot:GetAttribute("OwnerUserId")==player.UserId
+		a.Crown.Label.Enabled=own
+		a.Crown.StationMark.Enabled=own
+		local char=player.Character
+		local root=char and char:FindFirstChild("HumanoidRootPart")
+		if own and root and facingCharacter~=char and (root.Position-plot.PlotSpawn.Position).Magnitude<8 then
+			facingCharacter=char
+			local camera=workspace.CurrentCamera
+			local view=plot.PlotSpawn.CFrame
+			camera.CFrame=CFrame.lookAt(view:PointToWorldSpace(Vector3.new(0,8,9)),a.Offer.Position)
+		end
+		if not own and (workspace.CurrentCamera.CFrame.Position-plot:GetPivot().Position).Magnitude>155 then
+			clear(a)
+			for _,pad in plot.StandPads:GetChildren() do clear(pad) end
+			continue
+		end
+		station(a,t)
+		for _,pad in plot.StandPads:GetChildren() do slot(pad,t,a:GetPivot()) end
+	end
+end)

@@ -2,7 +2,8 @@
 local Config = {}
 
 Config.PLOT_COUNT = 6
-Config.PLOT_SIZE = 90
+Config.PLOT_SIZE = 108
+Config.FORECOURT_DEPTH = 32
 Config.PADS_PER_SIDE = 5 -- stand platforms per row (2 rows per plot)
 
 -- JoJo design palette: the source of truth for every world and UI color.
@@ -84,9 +85,9 @@ Config.PlotAccents = { P.Gold, P.HotPink, P.Cyan, P.Lime, P.Lavender, P.Crimson 
 -- Three plots north of the plaza, three south, all facing the plaza.
 Config.PlotCFrames = {}
 do
-	local xs = { -110, 0, 110 }
+	local xs = { -133, 0, 133 }
 	local index = 0
-	for _, z in { -125, 125 } do
+	for _, z in { -170, 170 } do
 		for _, x in xs do
 			index += 1
 			local pos = Vector3.new(x, 0, z)

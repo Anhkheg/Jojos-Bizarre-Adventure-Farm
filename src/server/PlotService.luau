@@ -6,6 +6,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
 
 local PlotService = {}
+local Farm = require(script.Parent.Farm)
 
 local plotsFolder: Folder
 local playerPlot: { [Player]: Model } = {}
@@ -150,6 +151,7 @@ function PlotService.start(plots: Folder)
 			leaderstats.Parent = player
 		end
 
+		Farm.attach(player, playerPlot[player])
 		player.CharacterAdded:Connect(function(character)
 			-- Spawn on the player's own plot.
 			character:WaitForChild("HumanoidRootPart")
