@@ -38,9 +38,9 @@ local function spend(s, cost, buying)
 end
 
 local function offer(s, saved)
-	local family = saved and saved.family or rng:NextInteger(1, #Atlas.parts)
-	local boost = if now() < s.untilTime then s.boost else 1
-	local form = saved and saved.form or Atlas.roll(Atlas.formWeights(s.level, boost), rng)
+		local boost = if now() < s.untilTime then s.boost else 1
+	local family = saved and saved.family or Atlas.roll(Atlas.tierWeights(s.level, boost), rng)
+	local form = saved and saved.form or Atlas.roll(Atlas.formWeights, rng)
 	s.offer = {family=family, form=form}
 	s.ready = now() + 1.25
 	s.station:SetAttribute("Family", family)
@@ -78,7 +78,7 @@ local function setUnit(s, slot, unit, start)
 end
 
 local function value(s, unit)
-	return Atlas.base * Atlas.forms[unit.form][3] * (1 + .02*s.claims)
+	return Atlas.rate(unit.family, unit.form, s.claims)
 end
 
 local function update(s)
@@ -148,7 +148,7 @@ end
 
 local function equip(s)
 	local units = table.clone(s.owned)
-	table.sort(units,function(a,b) return a.form > b.form end)
+	table.sort(units,function(a,b) return value(s,a) > value(s,b) end)
 	local used = {}
 	for _,slot in s.slots do
 		if slot.unit then used[slot.unit] = true end
@@ -157,16 +157,16 @@ local function equip(s)
 		if used[unit] then continue end
 		local worst
 		for _,slot in s.slots do
-			if slot.bought and (not worst or not slot.unit or (worst.unit and slot.unit.form < worst.unit.form)) then
+			if slot.bought and (not worst or not slot.unit or (worst.unit and value(s,slot.unit) < value(s,worst.unit))) then
 				worst = slot
 			end
 		end
-		if worst and (not worst.unit or worst.unit.form < unit.form) then
+		if worst and (not worst.unit or value(s,worst.unit) < value(s,unit)) then
 			setUnit(s, worst, unit, now())
 			used[unit] = true
 		end
 	end
-	tell(s, "Best owned pairs equipped on purchased slots")
+	tell(s, "Highest earners equipped on purchased slots")
 end
 
 local function claim(s)
@@ -175,8 +175,10 @@ local function claim(s)
 		for j in Atlas.forms do
 			local key = "Set"..i.."_"..j
 			if s.book:GetAttribute(key) then continue end
-			local complete = true
+			local complete = false
 			for k in part[3] do
+				if not Atlas.allowed(i,k,j) then continue end
+				complete = true
 				if not s.book:GetAttribute(Atlas.token(i,k,j)) then complete=false break end
 			end
 			if complete then
@@ -202,11 +204,48 @@ local function addOwned(s, unit)
 	unit.node = node
 end
 
+local function announce(s,unit)
+	local form = Atlas.forms[unit.form]
+	local name = form[1].." "..Atlas.key(unit.family,unit.id)
+	if form.tier == "Transcendent" then
+		remote:FireAllClients("★ "..s.owner.DisplayName.." summoned "..name.."!", unit.form)
+	else
+		tell(s, name.." awakened!")
+	end
+end
+
+local function evolve(s, request)
+	local forge = workspace.Map.Plaza:FindFirstChild("FusionHouse")
+	local core = forge and forge:FindFirstChild("Core")
+	local character = s.owner.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	local hum = character and character:FindFirstChildOfClass("Humanoid")
+	if not core or not root or not hum or hum.Health<=0 or (root.Position-core.Position).Magnitude > 14 then
+		tell(s,"Visit Mutation Fusion in the plaza")
+		return
+	end
+	if type(request) ~= "table" then return end
+	local family,id,index = request[1],request[2],request[3]
+	if type(family)~="number" or type(id)~="number" or type(index)~="number" then return end
+	if not Atlas.parts[family] or not Atlas.parts[family][3][id] or not Atlas.forms[index] then return end
+	for _,slot in s.slots do
+		if not slot.bought then tell(s,"Unlock all 10 slots to evolve") return end
+	end
+	if not Atlas.canEvolve(s.book,family,id,index) then tell(s,"Check the recipe in the Index") return end
+	if not spend(s, Atlas.forms[index].cost) then return end
+	local unit = {family=family,id=id,form=index}
+	s.book:SetAttribute(Atlas.token(family,id,index),true)
+	addOwned(s,unit)
+	announce(s,unit)
+end
+
 local function activate(s, action, index)
 	local a = s.station
 	local t = now()
 	local actionName = action
-	if actionName == "Claim" then
+	if actionName == "Evolve" then
+		evolve(s,index)
+	elseif actionName == "Claim" then
 		claim(s)
 	elseif actionName == "EquipUnit" then
 		local unit = typeof(index) == "number" and s.owned[index]
@@ -224,7 +263,7 @@ local function activate(s, action, index)
 		end
 		if not targetSlot then
 			for _, slot in s.slots do
-				if slot.bought and (not targetSlot or (slot.unit and targetSlot.unit and slot.unit.form < targetSlot.unit.form)) then
+				if slot.bought and (not targetSlot or (slot.unit and targetSlot.unit and value(s,slot.unit) < value(s,targetSlot.unit))) then
 					targetSlot = slot
 				end
 			end
@@ -262,7 +301,7 @@ local function activate(s, action, index)
 			tell(s, s.held and "Slot ready • use it again to awaken" or "Slot ready • buy a conveyor arrow")
 		elseif s.held then
 			local unit = s.held
-			unit.id = Atlas.roll(Atlas.odds, rng)
+			unit.id = rng:NextInteger(1, #Atlas.parts[unit.family][3])
 			s.held = nil
 			s.owner:SetAttribute("ArrowFamily",nil)
 			s.owner:SetAttribute("ArrowForm",nil)
@@ -272,7 +311,7 @@ local function activate(s, action, index)
 			setUnit(s,slot,unit,t+1.4)
 			offer(s)
 			task.delay(1.4,function()
-				if sessions[s.owner] == s then tell(s,Atlas.parts[unit.family][3][unit.id][1] .. " awakened!") end
+				if sessions[s.owner] == s then announce(s,unit) end
 			end)
 		end
 	elseif action == "Collect" or action == "Sell" or action == "Enhance" then
@@ -280,14 +319,14 @@ local function activate(s, action, index)
 	elseif action == "Upgrade" then
 		if s.level < 20 and spend(s,s.level*1000) then
 			s.level += 1
-			tell(s,"Mutation weight +" .. (s.level-1)*10 .. "%")
+			tell(s,"Rare+ Stand weight +" .. (s.level-1)*10 .. "%")
 		end
 	elseif action == "Double" or action == "Quad" then
 		if t < s.untilTime then tell(s,"Luck active for "..math.ceil(s.untilTime-t).."s") return end
 		if not spend(s,action=="Double" and 199 or 399) then return end
 		s.boost = action=="Double" and 2 or 4
 		s.untilTime = t+120
-		tell(s,s.boost.."× mutation luck for the next 2 minutes")
+		tell(s,s.boost.."× Rare+ Stand luck for the next 2 minutes")
 	elseif action == "Settings" then
 		s.auto = not s.auto
 		tell(s,s.auto and "Auto roll • skips Normal every 4s" or "Manual roll")
@@ -333,9 +372,7 @@ function Farm.attach(player, plot)
 	if preview then
 		for family, group in Atlas.parts do
 			for id in group[3] do
-				for form in Atlas.forms do
-					book:SetAttribute(Atlas.token(family, id, form), true)
-				end
+				book:SetAttribute(Atlas.token(family, id, 1), true)
 				addOwned(s, {family=family, id=id, form=1})
 			end
 		end
@@ -388,7 +425,7 @@ end
 function Farm.use(player, action, index, from)
 	local s = sessions[player]
 	if not s or now()-s.last < .32 then return end
-	if action ~= "Claim" and action ~= "EquipUnit" then
+	if action ~= "Evolve" and action ~= "Claim" and action ~= "EquipUnit" then
 		local target = if action == "Slot" and s.slots[index] then s.slots[index].pad.StandAnchor else s.station:FindFirstChild(({Purchase="Offer",Collect="Bank"})[action] or action)
 		local prompt = target and target:FindFirstChild(action)
 		local character = player.Character
@@ -408,7 +445,7 @@ function Farm.detach(player)
 	Crates.detach(s)
 	for _,conn in s.connections do conn:Disconnect() end
 	for _,slot in s.slots do
-		for _,k in {"Form","Family","Start","Bought","Variant","Skipped"} do slot.pad:SetAttribute(k,nil) end
+		for _,k in {"StandId","Form","Family","Start","Bought","Variant","Skipped"} do slot.pad:SetAttribute(k,nil) end
 		slot.unit = nil
 		slot.bought = false
 		local label = slot.pad.StandAnchor.Label
@@ -427,7 +464,7 @@ function Farm.detach(player)
 end
 
 remote.OnServerEvent:Connect(function(player, action, index)
-	if action == "Claim" or action == "EquipUnit" then Farm.use(player, action, index) end
+	if action == "Evolve" or action == "Claim" or action == "EquipUnit" then Farm.use(player, action, index) end
 end)
 Players.PlayerRemoving:Connect(Farm.detach)
 return Farm
