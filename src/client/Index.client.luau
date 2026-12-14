@@ -51,10 +51,10 @@ local function portrait(view,id,open,large,item)
 	clone:PivotTo(bounds:Inverse()*clone:GetPivot())
 	local camera=Instance.new("Camera")
 	camera.FieldOfView=32
-	local aspect=view.Size.X.Offset/view.Size.Y.Offset
-	local distance=math.max(size.Y, (size.X+.15*size.Z)/aspect)*1.94+size.Z*.35
-	if not item and form>1 then distance*=1.13 end
-	if large then distance=math.max(distance,math.max(size.Z,size.X)*2.11) end
+	local aspect = view.Size.X.Offset / view.Size.Y.Offset
+	local distance = math.max(size.Y * 2.28, (size.X + .25 * size.Z) / aspect * 2.12) + size.Z * .48
+	if not item and form > 1 then distance *= 1.10 end
+	if large then distance = math.max(distance, math.max(size.Z, size.X) * 2.15) end
 	camera.CFrame=CFrame.lookAt(Vector3.new(.13,.083,-1)*distance,Vector3.zero)
 	camera.Parent=view
 	view.CurrentCamera=camera
@@ -116,8 +116,31 @@ local function showPreview(id)
 	inspect.Form.TextColor3=hex(mut[2])
 	inspect.Portrait.Edge.Color=hex(mut[2])
 	inspect.Portrait.BackgroundColor3=hex("110D23"):Lerp(hex(mut[2]),.17)
-	local how=mut.cost and "Fusion House  •  10 slots required"
-		or string.format("%.6g%% per roll  •  1 in %s",mut.chance,string.format("%d",math.floor(100/mut.chance+.5)):reverse():gsub("(%d%d%d)","%1,"):reverse():gsub("^,",""))
+	local slotsBought = 0
+	local plotIdx = player:GetAttribute("PlotIndex")
+	local plotModel = plotIdx and workspace:FindFirstChild("Plots") and workspace.Plots:FindFirstChild("Plot" .. tostring(plotIdx))
+	local padsFolder = plotModel and plotModel:FindFirstChild("StandPads")
+	if padsFolder then
+		for _, pad in padsFolder:GetChildren() do
+			if pad:GetAttribute("Bought") then slotsBought += 1 end
+		end
+	end
+	local how
+	if mut.recipe then
+		local r1, r2 = Atlas.forms[mut.recipe[1]], Atlas.forms[mut.recipe[2]]
+		local ok1 = book:GetAttribute(Atlas.token(family, id, mut.recipe[1])) == true
+		local ok2 = book:GetAttribute(Atlas.token(family, id, mut.recipe[2])) == true
+		how = string.format("Fusion House  •  Slots %d/10\nRecipe: %s (%s) + %s (%s)",
+			slotsBought, r1[1], ok1 and "Have" or "Need", r2[1], ok2 and "Have" or "Need")
+	elseif mut.cost then
+		local foundMut = 0
+		for j = 2, #Atlas.formWeights do
+			if book:GetAttribute(Atlas.token(family, id, j)) then foundMut += 1 end
+		end
+		how = string.format("Fusion House  •  Slots %d/10\nExclusive unlock: %d/3 mutations found", slotsBought, foundMut)
+	else
+		how = string.format("%.6g%% per roll  •  1 in %s", mut.chance, string.format("%d", math.floor(100/mut.chance+.5)):reverse():gsub("(%d%d%d)","%1,"):reverse():gsub("^,",""))
+	end
 	inspect.Description.Text=row[3].."\n\n"..mut.description.."\n"..how
 	inspect.Count.Text=string.format("%s   •   $%.2f/s",found and "Collected" or "Undiscovered",Atlas.rate(family,form,book:GetAttribute("Claims")))
 	inspect.Evolve.Visible=mut.cost~=nil and not found
@@ -211,7 +234,7 @@ local function draw()
 		end
 	end
 	root.Forms.CanvasSize=UDim2.fromOffset(0,pos+3)
-	panel.Summary.GroupTitle.Text='<font color="#42D9F0">'..group[1]..'</font>  •  '..mut[1]
+	panel.Summary.GroupTitle.Text='<font color="#'..group[2]..'">'..group[1]..'</font>  •  <font color="#'..(form>1 and mut[2] or "F8F8F2")..'">'..mut[1]..'</font>'
 	root.Items.Title.Text=fusionMode and "All forms" or "Fusions"
 	root.Foot.Text=fusionMode and "Fusion House  •  Unlock 10 slots  •  Keep both originals" or "Inspect any card  •  Complete sets for +2% cash"
 	local order=0
@@ -286,7 +309,10 @@ local function openIndex(fusing)
 	form=fusing and #Atlas.forms-9 or 1
 	root.Forms.CanvasPosition=Vector2.zero
 	chooseTier(family)
-	if fusionMode then root.Forms.CanvasPosition=Vector2.new(0,root.Forms["Form"..form].Position.Y.Offset-6) end
+	if fusionMode then
+		local targetY = math.max(0, (root.Forms["Form"..form].Position.Y.Offset - 6) * root.Fit.Scale)
+		root.Forms.CanvasPosition = Vector2.new(0, targetY)
+	end
 end
 root.Items.Activated:Connect(function() openIndex(not fusionMode) end)
 hud.LeftMenu.IndexButton.Activated:Connect(function() openIndex(false) end)

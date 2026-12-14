@@ -199,16 +199,17 @@ local function slot(pad,t,origin,stationModel)
 			ring.PrimaryPart.Color = Color3.fromHex(Atlas.forms[form][2])
 			ring:ScaleTo(0.4 + frac * 1.1)
 			local mutation = Atlas.forms[form]
-			if mutation.tier=="Transcendent" then
+			if mutation.tier=="Transcendent" or mutation.tier=="Divine" or mutation.tier=="Exclusive" or mutation.tier=="Fusion" then
 				local collapse=mutation.effect=="singular"
 				local u=collapse and frac or 1-frac
-				for j=1,8 do
-					local theta=j*pi/4+u*6
+				local orbs=mutation.tier=="Transcendent" and 8 or 4
+				for j=1,orbs do
+					local theta=j*(2*pi/orbs)+u*6
 					local spark=show(s,"star"..j,burstTemplate,facing*rot(0,theta,0)*cf(u*4,1+u*6,0))
 					spark.PrimaryPart.Color=Color3.fromHex(mutation[2])
-					spark:ScaleTo(.09+u*.18)
+					spark:ScaleTo(.09+u*(mutation.tier=="Transcendent" and .18 or .11))
 				end
-				ring:ScaleTo(.25+u*2)
+				ring:ScaleTo(.25+u*(mutation.tier=="Transcendent" and 2 or 1.45))
 			end
 		end
 		return
