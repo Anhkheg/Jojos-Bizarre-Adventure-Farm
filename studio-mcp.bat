@@ -1,3 +1,5 @@
 @echo off
-rem Starts Roblox Studio's MCP server. The quoted path still works when the Windows user name has a space.
-call "%LOCALAPPDATA%\Roblox\mcp.bat"
+rem Runs Studio's MCP server from its own folder, so the link does not depend on this game's path.
+cd /d "%LOCALAPPDATA%\Roblox"
+if not exist "mcp.bat" exit /b 1
+call mcp.bat %*

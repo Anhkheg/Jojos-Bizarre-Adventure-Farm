@@ -2031,6 +2031,116 @@ def trust_antigravity() -> None:
         pass
 
 
+STUDIO_MCP_SHELL = r"cd /d %LOCALAPPDATA%\Roblox && .\mcp.bat"
+
+
+def write_studio_mcp_files() -> None:
+    payload = {
+        "mcpServers": {
+            "Roblox_Studio": {
+                "command": "cmd.exe",
+                "args": ["/c", STUDIO_MCP_SHELL],
+            }
+        }
+    }
+    text = json.dumps(payload, indent=2) + "\n"
+    for path in (MCP_FILE, ROOT / ".cursor" / "mcp.json", ROOT / ".agents" / "mcp_config.json"):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    codex = ROOT / ".codex" / "config.toml"
+    codex.parent.mkdir(parents=True, exist_ok=True)
+    codex.write_text(
+        "# ChatGPT reads this when it runs in this folder, so a copied game still reaches Roblox Studio.\n\n"
+        "[mcp_servers.Roblox_Studio]\n"
+        'command = "cmd.exe"\n'
+        "args = [\"/c\", 'cd /d %LOCALAPPDATA%\\Roblox && .\\mcp.bat']\n",
+        encoding="utf-8",
+    )
+    settings = ROOT / ".claude" / "settings.json"
+    current: dict = {}
+    if settings.is_file():
+        try:
+            loaded = json.loads(settings.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                current = loaded
+        except (OSError, json.JSONDecodeError):
+            current = {}
+    current["enableAllProjectMcpServers"] = True
+    settings.parent.mkdir(parents=True, exist_ok=True)
+    settings.write_text(json.dumps(current, indent=2) + "\n", encoding="utf-8")
+
+
+def approve_claude_project_mcp() -> None:
+    path = Path(os.environ.get("USERPROFILE", "")) / ".claude.json"
+    if not path.is_file():
+        return
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return
+    if not isinstance(data, dict):
+        return
+    projects = data.get("projects")
+    if not isinstance(projects, dict):
+        projects = {}
+        data["projects"] = projects
+    keys: list[str] = []
+    for key in projects:
+        try:
+            if Path(str(key)).resolve() == ROOT.resolve():
+                keys.append(str(key))
+        except OSError:
+            continue
+    slash = str(ROOT).replace("\\", "/")
+    if slash not in keys:
+        keys.append(slash)
+    for key in keys:
+        entry = projects.get(key)
+        if not isinstance(entry, dict):
+            entry = {}
+            projects[key] = entry
+        enabled = entry.get("enabledMcpjsonServers")
+        if not isinstance(enabled, list):
+            enabled = []
+        if "Roblox_Studio" not in enabled:
+            enabled.append("Roblox_Studio")
+        entry["enabledMcpjsonServers"] = enabled
+        disabled = entry.get("disabledMcpjsonServers")
+        if isinstance(disabled, list):
+            entry["disabledMcpjsonServers"] = [name for name in disabled if name != "Roblox_Studio"]
+    try:
+        path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    except OSError:
+        pass
+
+
+def connect_claude_studio() -> str:
+    """Register Claude's Studio server with the command that stays attached.
+
+    The project file used to launch a relative studio-mcp.bat. Claude leaves that
+    server unapproved, and the bat exits when the working folder is not this game,
+    which closes the link even while Studio's own MCP switch is on.
+    """
+    try:
+        write_studio_mcp_files()
+    except OSError:
+        pass
+    approve_claude_project_mcp()
+    exe = find_claude()
+    if not exe:
+        return "Claude is not installed."
+    run_tool([exe, "mcp", "remove", "Roblox_Studio", "-s", "local"], timeout=30)
+    code, raw = run_tool([
+        exe, "mcp", "add", "--transport", "stdio", "Roblox_Studio", "--",
+        "cmd.exe", "/c", STUDIO_MCP_SHELL,
+    ], timeout=40)
+    approve_claude_project_mcp()
+    detail = (raw or "").strip()
+    if code != 0 and "already exists" not in detail.lower():
+        return detail or "Claude could not register Roblox Studio."
+    return ""
+
+
 def launch_agent(agent: str, prompt: str, images: list[str] | None = None, model: str = "") -> subprocess.Popen:
     with LOCK:
         argv = list(STATE["agents"][agent].get("argv") or [])
@@ -2050,8 +2160,6 @@ def launch_agent(agent: str, prompt: str, images: list[str] | None = None, model
         claude_prompt = prompt if len(prompt) <= 7000 else short_pointer(agent, prompt_path, images)
         args = [
             *argv,
-            "--mcp-config", str(MCP_FILE),
-            "--strict-mcp-config",
             "--dangerously-skip-permissions",
             "--verbose",
             "--output-format", "stream-json",
@@ -3055,6 +3163,11 @@ def execute(mode: str, prompt: str, images: list, models: dict, emit_out, skip: 
             write_problem("Studio MCP", message, run)
             stop(message)
             return
+        link_error = connect_claude_studio()
+        if link_error:
+            emit({"type": "note", "text": "Claude's Studio link was not registered. " + link_error[:180]})
+        else:
+            emit({"type": "note", "text": "Claude is connected to Roblox Studio."})
 
         design_notes = ""
         reader_agent_id = ""
@@ -3165,6 +3278,19 @@ def execute(mode: str, prompt: str, images: list, models: dict, emit_out, skip: 
                     )
                     emit({"type": "note", "text": f"{LABELS[agent]} is trying again without the upload."})
                     continue
+                if stuck and attempt == 0:
+                    emit({
+                        "type": "note",
+                        "text": f"{LABELS[agent]} lost Roblox Studio. Reconnecting Claude, then trying again.",
+                    })
+                    link_error = connect_claude_studio()
+                    if link_error:
+                        emit({"type": "log", "agent": agent, "text": link_error[:300]})
+                    retry_note = (
+                        "The Roblox Studio connection closed on the last attempt. It is registered again. "
+                        "Continue the task in the open Studio. Do not stop because of the earlier disconnect."
+                    )
+                    continue
                 emit({"type": "phase", "agent": agent, "phase": "error"})
                 if stuck:
                     reason = (
@@ -3178,8 +3304,8 @@ def execute(mode: str, prompt: str, images: list, models: dict, emit_out, skip: 
                 if stuck:
                     stop(
                         f"{LABELS[agent]} could not reach Roblox Studio, so the place was not changed. "
-                        "Grok only flagged what looked wrong. It did not build the prompt. "
-                        "Turn Enable Studio as MCP server back on, then run the prompt again."
+                        "Studio's MCP switch can stay on. The dashboard registered Claude's link again. "
+                        "Run the prompt once more."
                     )
                 else:
                     stop(f"{LABELS[agent]} stopped. Grok only flagged what looked wrong. It did not build the prompt.")

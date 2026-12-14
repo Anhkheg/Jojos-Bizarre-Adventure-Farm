@@ -8,7 +8,7 @@ end
 
 local deck = belt:WaitForChild("Deck")
 local function drive()
-	local speed = belt:GetAttribute("Speed")
+	local speed = belt:GetAttribute("Speed") or 0
 	for _, section in deck:GetChildren() do
 		if section:IsA("BasePart") then
 			-- The outer strips ease riders away from the edge so small

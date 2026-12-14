@@ -76,7 +76,7 @@ Until then, the models are told not to upload. If one tries anyway and Roblox bl
 Copying this folder onto a different PC is the normal way to share it.
 
 - Keep one `.rbxl` or `.rbxlx` in the folder. Two place files stop the run, because the dashboard will not guess which game you mean.
-- In Studio, turn on **Enable Studio as MCP server** before the first prompt. The folder already carries the Studio connection for Claude (`.mcp.json`), ChatGPT (`.codex/config.toml`), Gemini (`.agents/mcp_config.json`), and Grok (`.cursor/mcp.json`). Each one starts Studio through `studio-mcp.bat`, which still works when the Windows user name has a space.
+- In Studio, turn on **Enable Studio as MCP server** before the first prompt. The folder carries that connection for Claude (`.mcp.json`), ChatGPT (`.codex/config.toml`), Gemini (`.agents/mcp_config.json`), and Grok (`.cursor/mcp.json`). Each one runs `%LOCALAPPDATA%\Roblox\mcp.bat` from the Roblox folder, so the link does not depend on this game's path. Before Claude starts, the dashboard also runs `claude mcp add --transport stdio Roblox_Studio -- cmd.exe /c "cd /d %LOCALAPPDATA%\Roblox && .\mcp.bat"` and approves that server, so Claude does not sit on "pending approval" while Studio is already connected.
 - The first time a program asks whether to trust this folder, accept that trust prompt, then run the prompt again.
 - GitHub rejects a file over 100 MB. If the place file is that large and Git LFS is installed, the dashboard stores it with Git LFS. The other PC needs Git LFS too (`git lfs install`). If Git LFS is not installed, the run stops and says so.
 - Close Studio before a pull or a commit that changes the place file. Studio locks the file.
