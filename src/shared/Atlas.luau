@@ -4,6 +4,10 @@ Atlas.base = 5
 Atlas.period = 10
 Atlas.price = 50
 Atlas.starter = 500
+Atlas.previewInStudio = true
+Atlas.polishPercent = 30
+Atlas.polishTime = 1.6
+Atlas.crateHeightLimit = 2048 -- Maximum Size.Y of each continuous wall.
 Atlas.slotPrices = {50,100,150,200,300,400,500,650,800,1000}
 Atlas.odds = {30,25,18,13,9,5}
 -- Name, swatch, income factor, unboosted weight (out of 1000).

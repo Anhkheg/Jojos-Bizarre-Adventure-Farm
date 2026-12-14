@@ -179,6 +179,22 @@ local function wire(gui: ScreenGui)
 		end
 		local farmRemote = ReplicatedStorage:WaitForChild("Farm") :: RemoteEvent
 
+		local cargo = invPanel:WaitForChild("Cargo") :: TextLabel
+		local function updateCargo()
+			local value = player:GetAttribute("CrateValue") or 0
+			local status = player:GetAttribute("CrateStatus") or ""
+			cargo.Visible = value > 0
+			cargo.Text = "★   Crate   •   $" .. value .. "   •   " .. status
+			if content then
+				local y = value > 0 and 94 or 70
+				content.Position = UDim2.fromOffset(16, y)
+				content.Size = UDim2.new(1,-32,1,-y-16)
+			end
+		end
+		player:GetAttributeChangedSignal("CrateValue"):Connect(updateCargo)
+		player:GetAttributeChangedSignal("CrateStatus"):Connect(updateCargo)
+		updateCargo()
+
 		local function rebuildInventory()
 			if not content then return end
 			for _, child in content:GetChildren() do
@@ -307,20 +323,30 @@ local function wire(gui: ScreenGui)
 			end
 		end
 
+		local queued = false
+		local function queueRebuild()
+			if queued or not invPanel.Visible then return end
+			queued = true
+			task.defer(function()
+				queued = false
+				rebuildInventory()
+			end)
+		end
+		invPanel:GetPropertyChangedSignal("Visible"):Connect(queueRebuild)
 		task.spawn(function()
 			local owned = player:WaitForChild("OwnedStands")
 			local function watchNode(node: Instance)
-				node.AttributeChanged:Connect(rebuildInventory)
+				node.AttributeChanged:Connect(queueRebuild)
 			end
 			owned.ChildAdded:Connect(function(child)
 				watchNode(child)
-				rebuildInventory()
+				queueRebuild()
 			end)
-			owned.ChildRemoved:Connect(rebuildInventory)
+			owned.ChildRemoved:Connect(queueRebuild)
 			for _, child in owned:GetChildren() do
 				watchNode(child)
 			end
-			rebuildInventory()
+			queueRebuild()
 		end)
 	end
 

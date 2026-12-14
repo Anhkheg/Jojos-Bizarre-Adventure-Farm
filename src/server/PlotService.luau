@@ -133,7 +133,12 @@ local function targetCFrame(player: Player, target: string): CFrame?
 		end
 		return Config.PLAZA_CFRAME * CFrame.new(0, 3, 8)
 	elseif target == "Sell" then
-		return Config.SELL_CFRAME * CFrame.new(0, 1.6, 3)
+		local plot = playerPlot[player]
+		local station = plot and plot:FindFirstChild("ArrowStation")
+		local seller = station and station:FindFirstChild("Sell")
+		if seller and seller:IsA("BasePart") then
+			return seller.CFrame * CFrame.new(0, -3.6, -5) * CFrame.Angles(0, math.pi, 0)
+		end
 	end
 	return nil
 end

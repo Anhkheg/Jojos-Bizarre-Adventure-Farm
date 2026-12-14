@@ -162,7 +162,7 @@ local function station(a,t)
 	show(s,"offer",arrow(family),f,1.4,form)
 end
 
-local function slot(pad,t,origin)
+local function slot(pad,t,origin,stationModel)
 	local pos = origin:PointToObjectSpace(pad.StandAnchor.Position)
 	local side = math.sign(pos.X)
 	local facing = origin * cf(pos.X,pos.Y-.13,pos.Z) * rot(0,side*1.39,0)
@@ -186,7 +186,7 @@ local function slot(pad,t,origin)
 			local frac = math.clamp((start-t)/1.4,0,1)
 			local height = 3+13*frac^2
 			show(s,"fall",arrow(family),facing*cf(0,height,0)*rot(0,t*5,-pi/2),1.2,form)
-			local ring = show(s,"summonRing",ringTemplate,facing*cf(0,-0.45,0))
+			local ring = show(s,"summonRing",ringTemplate,facing*cf(0,-0.45,0)*rot(0,0,pi/2))
 			ring.PrimaryPart.Color = Color3.fromHex(Atlas.forms[form][2])
 			ring:ScaleTo(0.4 + frac * 1.1)
 		end
@@ -211,15 +211,25 @@ local function slot(pad,t,origin)
 		stand[name]:PivotTo(pose*cf((j==1 and -1 or 1)*(1.39-punch*.75),2.4+.46*punch,-.16-1.48*punch)*rot(.15*punch,0,0))
 	end
 	if phase < 6 then
-		hide(s,"box")
+		hide(s,"gem")
+		hide(s,"ripple")
 		local fall=math.clamp((phase-2.75)/.6,0,1)
 		local glide=math.clamp((phase-3.36)/2.64,0,1)
 		local x=(pos.X+dir*(4.7+fall*1.8))*(1-glide)+(side*1.55)*glide
 		local y=(pad.Runner.Position.Y+.1)*(1-glide)+2.85*glide
 		local bounce = math.max(0,1-phase*3)
 		local body=origin*cf(x,y-4*bounce+.68*fall,pos.Z)*rot(0,-side*pi/2,0)
-		show(s,"foe",models.Criminal,body*rot(fall*pi/2+(hit and math.abs(thrust)*.21 or 0),0,0))
-		if hit and math.abs(thrust) > 0.72 then
+		local dissolve = math.clamp((phase-5.55)/.45,0,1)
+		local foe = show(s,"foe",models.Criminal,body*rot(fall*pi/2+(hit and math.abs(thrust)*.21 or 0),0,0))
+		if dissolve > 0 or s.shrinking then
+			foe:ScaleTo(1-.96*dissolve)
+			s.shrinking = dissolve > 0
+		end
+		if dissolve > 0 then
+			local flash = show(s,"burst",burstTemplate,origin*cf(x,4,pos.Z))
+			flash.PrimaryPart.Color = Color3.fromHex("FFD359")
+			flash:ScaleTo(.25 + 1.38*sin(dissolve*pi))
+		elseif hit and math.abs(thrust) > 0.72 then
 			local b = show(s,"burst",burstTemplate,body*cf(0,2.2,-0.5))
 			b.PrimaryPart.Color = Color3.fromHex(Atlas.forms[form][2])
 			b:ScaleTo(0.75 + math.abs(thrust)*0.65)
@@ -229,11 +239,26 @@ local function slot(pad,t,origin)
 	elseif endTime > (pad:GetAttribute("Skipped") or 0)+.01 then
 		hide(s,"foe")
 		hide(s,"burst")
-		local u=(phase-6)/4
-		local z=pos.Z+(-30-pos.Z)*u
-		show(s,"box",models.Parcel,origin*cf(side*1.55,2.86+math.max(0,1-(phase-6)*2)*sin((phase-6)*6),z))
+		local u=(phase-6)/(Atlas.period-6)
+		local lift=math.clamp((u-.68)/.32,0,1)
+		local top=2.84+(stationModel:GetAttribute("CrateHeight") or 2.3)
+		local z=pos.Z+(-31-pos.Z)*u
+		local y=4.05+(top-4.65)*lift+sin(pi*lift)*(3+top*.13)
+		local frame=origin*cf(side*1.55,y,z)
+		local gem=show(s,"gem",models.AjaStone,frame*rot(.18,u*5*pi,.35*sin(u*pi*6)))
+		gem:ScaleTo(.85*math.clamp(math.min(u*14,(1-u)*18),.12,1))
+		if u<.15 or u>.91 then
+			local burst=u<.15 and u/.15 or (u-.91)/.09
+			local ring=show(s,"ripple",ringTemplate,frame*rot(0,0,pi/2))
+			ring.PrimaryPart.Color=Color3.fromHex(u<.15 and "FF4274" or "FFCE49")
+			ring.PrimaryPart.Transparency=burst
+			ring:ScaleTo(.12+.77*burst)
+		else
+			hide(s,"ripple")
+		end
 	else
-		hide(s,"box")
+		hide(s,"gem")
+		hide(s,"ripple")
 		hide(s,"foe")
 		hide(s,"burst")
 	end
@@ -243,9 +268,30 @@ local function carry(who,t)
 	local family=who:GetAttribute("ArrowFamily")
 	local char=who.Character
 	local root=char and char:FindFirstChild("HumanoidRootPart")
-	if not family or not root then clear(who) return end
-	local s=scene(who,family)
-	show(s,"held",arrow(family),root.CFrame*cf(2,.52+.12*sin(t*4),-.82)*rot(.35,0,1.27),.49,who:GetAttribute("ArrowForm"))
+	local tool=char and char:FindFirstChildOfClass("Tool")
+	local crate=tool and tool:GetAttribute("FarmCrate")
+	if not root or not (family or crate) then clear(who) return end
+	local s=scene(who, tostring(family)..tostring(crate)..tostring(crate and tool:GetAttribute("Polished")))
+	if family then
+		show(s,"held",arrow(family),root.CFrame*cf(2,.52+.12*sin(t*4),-.82)*rot(.35,0,1.27),.49,who:GetAttribute("ArrowForm"))
+	end
+	if crate then
+		local frame=root.CFrame*cf(0,-.65+.08*sin(t*4),-1.9)
+		show(s,"cargo",models.CarryCrate,frame,nil,tool:GetAttribute("Polished") and 3 or nil)
+	end
+end
+
+local function polish(a,t)
+	local start=a:GetAttribute("PolishStarted")
+	local key=a.HamonPolisher
+	if not start then clear(key) return end
+	local u=math.clamp((t-start)/Atlas.polishTime,0,1)
+	local s=scene(key,start)
+	local frame=key:GetPivot()*cf(0,5.27+.42*sin(pi*u),0)
+	show(s,"cargo",models.CarryCrate,frame*rot(0,u*4*pi,0),.45)
+	local ring=show(s,"wave",ringTemplate,frame*cf(0,.25,0)*rot(0,0,pi/2))
+	ring.PrimaryPart.Color=Color3.fromHex("67FEFF")
+	ring:ScaleTo(1+.18*sin(6*pi*u))
 end
 
 local last=0
@@ -270,7 +316,7 @@ game:GetService("RunService").PreRender:Connect(function()
 			facingCharacter=char
 			local camera=workspace.CurrentCamera
 			local view=plot.PlotSpawn.CFrame
-			camera.CFrame=CFrame.lookAt(view:PointToWorldSpace(Vector3.new(0,6.2,6.2)),a.Offer.Position+Vector3.new(0,1.4,0))
+			camera.CFrame=CFrame.lookAt(view:PointToWorldSpace(Vector3.new(0,11,8)),root.Position+Vector3.new(0,1.5,0))
 		end
 		if not own and (workspace.CurrentCamera.CFrame.Position-plot:GetPivot().Position).Magnitude>155 then
 			clear(a)
@@ -278,6 +324,7 @@ game:GetService("RunService").PreRender:Connect(function()
 			continue
 		end
 		station(a,t)
-		for _,pad in plot.StandPads:GetChildren() do slot(pad,t,a:GetPivot()) end
+		polish(a,t)
+		for _,pad in plot.StandPads:GetChildren() do slot(pad,t,a:GetPivot(),a) end
 	end
 end)
