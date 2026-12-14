@@ -2702,6 +2702,78 @@ def mentioned_agents(prompt: str) -> list[str]:
     return found
 
 
+ONLY_PHRASES = (
+    r"\bonly\s+(?:use\s+|run\s+|with\s+)?(?:{names})\b",
+    r"\bjust\s+(?:use\s+|run\s+|with\s+)?(?:{names})\b",
+    r"\buse\s+only\s+(?:{names})\b",
+    r"\b(?:{names})\s+only\b",
+)
+SKIP_PHRASES = (
+    r"\bskip\s+(?:{names})\b",
+    r"\bwithout\s+(?:{names})\b",
+    r"\b(?:don't|do not|dont)\s+(?:use|run|include)\s+(?:{names})\b",
+    r"\bleave\s+out\s+(?:{names})\b",
+    r"\bleave\s+(?:{names})\s+out\b",
+    r"\b(?:all|everyone|both)\s+except\s+(?:{names})\b",
+)
+LAST_PHRASES = (
+    r"\b(?:{names})\s+(?:go|goes|run|runs|be)\s+last\b",
+    r"\b(?:{names})\s+last\b",
+    r"\blast,?\s+(?:use|run|with)\s+(?:{names})\b",
+)
+
+
+def named_agents(prompt: str, templates: tuple[str, ...]) -> list[str]:
+    found: list[tuple[int, str]] = []
+    for agent, names in LEADER_RULES:
+        for template in templates:
+            for match in re.finditer(template.format(names=names), prompt or "", re.I):
+                found.append((match.start(), agent))
+    found.sort()
+    seen = []
+    for _, agent in found:
+        if agent not in seen:
+            seen.append(agent)
+    return seen
+
+
+def agent_from_name(word: str) -> str | None:
+    text = re.sub(r"\s+", " ", (word or "").strip().lower())
+    for agent, names in LEADER_RULES:
+        if re.fullmatch(names, text, re.I):
+            return agent
+    return None
+
+
+def then_order(prompt: str) -> list[str]:
+    parts = []
+    for _, names in LEADER_RULES:
+        parts.extend(names.split("|"))
+    parts.sort(key=len, reverse=True)
+    name = "|".join(re.escape(part) for part in parts)
+    chain = re.compile(rf"\b(?:{name})\b(?:\s+then\s+\b(?:{name})\b)+", re.I)
+    piece = re.compile(rf"\b(?:{name})\b", re.I)
+    ordered = []
+    for match in chain.finditer(prompt or ""):
+        for found in piece.finditer(match.group(0)):
+            agent = agent_from_name(found.group(0))
+            if agent and agent not in ordered:
+                ordered.append(agent)
+    return ordered
+
+
+def skip_grok_phrase(prompt: str) -> bool:
+    return bool(re.search(
+        r"\b(?:skip|no|without)\s+grok\b"
+        r"|\b(?:don't|do not|dont)\s+(?:use|check|ask|run)\s+grok\b"
+        r"|\bgrok\s+(?:off|skip)\b"
+        r"|\bno\s+grok\s+check\b"
+        r"|\bskip\s+(?:the\s+)?grok\s+check\b",
+        prompt or "",
+        re.I,
+    ))
+
+
 def quota_left(agent: str) -> int:
     with LOCK:
         quota = dict(QUOTA["agents"].get(agent) or {})
@@ -2780,6 +2852,8 @@ def latest_agent_notes() -> str:
 
 
 def review_with_grok(agent: str, stage: str, state: dict, run: dict, emit) -> None:
+    if run.get("skip_grok"):
+        return
     with LOCK:
         info = dict(STATE["agents"].get("grok", {}))
     label = "the builders" if agent == "grok" else LABELS.get(agent, agent)
@@ -2893,19 +2967,66 @@ def execute(mode: str, prompt: str, images: list, models: dict, emit_out, skip: 
             emit({"type": "phase", "agent": agent, "phase": "skipped"})
             emit({"type": "log", "agent": agent, "text": f"{LABELS[agent]} is not installed or not signed in, so it was skipped."})
 
-        if mode == "all" and ready:
-            leader = preferred_leader(prompt)
-            mentioned = mentioned_agents(prompt)
-            if not leader and len(mentioned) == 1:
-                leader = mentioned[0]
-            if leader and leader in ready:
-                note = f"{LABELS[leader]} is going first, because the prompt asked for that."
-            else:
-                leader, note = best_leader(prompt, ready, images)
-            if leader in ready and ready[0] != leader:
-                ready.remove(leader)
-                ready.insert(0, leader)
-            emit({"type": "note", "text": note})
+        if ready:
+            only = named_agents(prompt, ONLY_PHRASES)
+            phrase_skip = []
+            note = ""
+            if mode == "all" and len(only) > 1:
+                note = "The prompt names more than one agent as the only one, so that phrase was not used."
+                only = []
+            if mode == "all" and len(only) == 1:
+                chosen = only[0]
+                if chosen not in ready:
+                    stop(f"{LABELS[chosen]} is not signed in, so this run cannot use only that agent.")
+                    return
+                phrase_skip = [agent for agent in ready if agent != chosen]
+                ready = [chosen]
+                note = f"{LABELS[chosen]} is the only builder, because the prompt said only {LABELS[chosen]}."
+            elif mode == "all":
+                for agent in named_agents(prompt, SKIP_PHRASES):
+                    if agent in ready:
+                        ready.remove(agent)
+                        phrase_skip.append(agent)
+                if not ready:
+                    stop("That phrase left no builder on. Name one that is signed in.")
+                    return
+                order = [agent for agent in then_order(prompt) if agent in ready]
+                if order:
+                    ready = order + [agent for agent in ready if agent not in order]
+                leader = preferred_leader(prompt)
+                mentioned = [agent for agent in mentioned_agents(prompt) if agent in ready]
+                if not leader and len(mentioned) == 1:
+                    leader = mentioned[0]
+                if leader in ready:
+                    note = f"{LABELS[leader]} is going first, because the prompt asked for that."
+                    if ready[0] != leader:
+                        ready.remove(leader)
+                        ready.insert(0, leader)
+                elif order:
+                    note = "Order from the prompt: " + ", then ".join(LABELS[agent] for agent in ready) + "."
+                else:
+                    leader, note = best_leader(prompt, ready, images)
+                    if leader in ready and ready[0] != leader:
+                        ready.remove(leader)
+                        ready.insert(0, leader)
+                last = [agent for agent in named_agents(prompt, LAST_PHRASES) if agent in ready]
+                if len(last) == 1 and len(ready) > 1 and ready[-1] != last[0]:
+                    ready.remove(last[0])
+                    ready.append(last[0])
+                    note += f" {LABELS[last[0]]} is last, because the prompt said so."
+            elif len(only) == 1 and only[0] not in ready:
+                note = (
+                    f"The prompt says only {LABELS[only[0]]}, but this run is set to "
+                    f"{LABELS[ready[0]]}. Switch to All that are on, or pick {LABELS[only[0]]} on the left."
+                )
+            for agent in phrase_skip:
+                emit({"type": "phase", "agent": agent, "phase": "skipped"})
+                emit({"type": "log", "agent": agent, "text": f"The prompt left {LABELS[agent]} out of this run."})
+            if note:
+                emit({"type": "note", "text": note})
+            if skip_grok_phrase(prompt):
+                run["skip_grok"] = True
+                emit({"type": "note", "text": "Grok will not check this run, because the prompt said so."})
 
         emit({"type": "progress", "value": 0.02, "label": "Preparing this place"})
         if not sync_main(emit):
@@ -2973,6 +3094,7 @@ def execute(mode: str, prompt: str, images: list, models: dict, emit_out, skip: 
                 else:
                     emit({"type": "note", "text": f"{LABELS[reader_agent]} did not return design notes. {LABELS[primary]} still has the screenshots."})
 
+        count = len(ready)
         earlier: list[tuple[str, str]] = []
         for index, agent in enumerate(ready):
             if CANCEL.is_set():
