@@ -22,8 +22,14 @@ end
 fit()
 index:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
 
+local function clearPortrait(view)
+	for _,child in view:GetChildren() do
+		if child:IsA("Camera") or child:IsA("Model") then child:Destroy() end
+	end
+end
+
 local function portrait(view,model,open)
-	view:ClearAllChildren()
+	clearPortrait(view)
 	local camera=Instance.new("Camera")
 	camera.FieldOfView=32
 	camera.CFrame=CFrame.lookAt(Vector3.new(0,3.9,-13.9),Vector3.new(0,3.3,0))
@@ -35,14 +41,89 @@ local function portrait(view,model,open)
 		if not open then
 			part.Material=Enum.Material.SmoothPlastic
 			part.Color=Color3.new()
-		elseif part.Name=="Flux" or part.Name=="Satellite" then
+		elseif part.Name=="Flux" or part.Name=="Satellite" or part.Name=="CrestGem" then
 			part.Color=hex(Atlas.forms[form][2])
 		end
 	end
 	view.Ambient = open and hex("DAD2EF") or Color3.new()
 	view.LightColor = open and hex("FFF8ED") or Color3.new()
 	clone.Parent=view
+	return camera,clone
 end
+
+local inspect = root.Inspect
+local selected, angle, spinning = 1, 0, true
+local viewingItems = false
+local items = {
+	{bank.AjaStone, "Red Stone", "Production", "Collect in your crate", "FF5493"},
+	{bank.CarryCrate, "Treasure Crate", "Inventory", "Polish for +30%", "FFE083"},
+}
+for i,group in Atlas.parts do
+	table.insert(items,{bank.Arrows["Arrow"..i],group[1],"Arrow","Part "..i,group[2]})
+end
+local orbit
+local function closePreview()
+	if orbit then orbit:Disconnect() orbit = nil end
+	clearPortrait(inspect.Portrait)
+	inspect.Visible = false
+end
+
+local function turntable(model,id,total,title,subtitle,category,accent,desc,tint)
+	closePreview()
+	selected, angle = id, 0
+	inspect.Visible = true
+	inspect.Stand.Text = title
+	inspect.User.Text = subtitle
+	inspect.Family.Text = category
+	inspect.Family.TextColor3 = hex(accent)
+	inspect.Form.Text = desc
+	inspect.Form.TextColor3 = hex(tint)
+	inspect.Count.Text = id .. " / " .. total
+	inspect.Portrait.BackgroundColor3 = hex("100C26"):Lerp(hex(accent),.21)
+	inspect.Portrait.Edge.Color = hex(accent)
+	local camera, clone = portrait(inspect.Portrait,model,true)
+	local bounds, size = clone:GetBoundingBox()
+	local center = bounds.Position
+	local radius = math.max(size.Y, Vector2.new(size.X,size.Z).Magnitude)*2.15
+	orbit = game:GetService("RunService").PreRender:Connect(function(dt)
+		if spinning then angle += dt*.55 end
+		camera.CFrame = CFrame.lookAt(center+Vector3.new(math.sin(angle),.075,-math.cos(angle))*radius,center)
+	end)
+end
+
+local function showPreview(id)
+	local group = Atlas.parts[family]
+	local pair = group[3][id]
+	if not book:GetAttribute(Atlas.token(family,id,form)) then return end
+	viewingItems = false
+	local mutation = Atlas.forms[form]
+	turntable(bank[Atlas.key(family,id)],id,#group[3],pair[1],pair[2],group[1],group[2],
+		mutation[1].."  ×"..mutation[3],mutation[2])
+end
+
+local function showItem(id)
+	viewingItems = true
+	local item = items[id]
+	turntable(item[1],id,#items,item[2],item[3],"ITEM INDEX",item[5],item[4],item[5])
+end
+root.Items.Visible = game:GetService("RunService"):IsStudio() and Atlas.previewInStudio
+root.Items.Activated:Connect(function() showItem(1) end)
+
+local function stepPreview(dir)
+	if viewingItems then showItem((selected-1+dir)%#items+1) return end
+	local n = #Atlas.parts[family][3]
+	for offset=1,n do
+		local id = (selected-1+offset*dir)%n+1
+		if book:GetAttribute(Atlas.token(family,id,form)) then showPreview(id) return end
+	end
+end
+inspect.Previous.Activated:Connect(function() stepPreview(-1) end)
+inspect.Next.Activated:Connect(function() stepPreview(1) end)
+inspect.Back.Activated:Connect(closePreview)
+inspect.Spin.Activated:Connect(function()
+	spinning = not spinning
+	inspect.Spin.Title.Text = spinning and "Pause turntable" or "Resume turntable"
+end)
 
 local function draw()
 	if not shade.Visible then return end
@@ -129,6 +210,7 @@ for i in Atlas.forms do
 	end)
 end
 for i in Atlas.odds do
+	panel.Grid["Card"..i].Details.Inspect.Activated:Connect(function() showPreview(i) end)
 	local fav=panel.Grid["Card"..i].Details.Favorite
 	fav.Activated:Connect(function()
 		local token=Atlas.token(family,i,form)
@@ -148,9 +230,10 @@ hud.LeftMenu.IndexButton.Activated:Connect(function()
 	draw()
 end)
 panel.Header.Close.Activated:Connect(function()
+	closePreview()
 	shade.Visible=false
 	hud.Enabled=true
-	for i in Atlas.odds do panel.Grid["Card"..i].Portrait:ClearAllChildren() end
+	for i in Atlas.odds do clearPortrait(panel.Grid["Card"..i].Portrait) end
 end)
 local ticket=0
 remote.OnClientEvent:Connect(function(message)

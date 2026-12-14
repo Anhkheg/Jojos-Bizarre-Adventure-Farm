@@ -2,6 +2,8 @@
 local RS = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local Atlas = require(RS.Shared.Atlas)
+local Crates = require(script.Parent.Crates)
+local preview = game:GetService("RunService"):IsStudio() and Atlas.previewInStudio
 local rng = Random.new()
 local Farm = {}
 local sessions = {}
@@ -115,8 +117,7 @@ local function update(s)
 	a.Upgrade.Label.Line3.Text = s.level >= 20 and "MAX" or ("$" .. s.level .. "K")
 	a.Recover.Label.Line1.Text = s.previous and Atlas.parts[s.previous.family][1] or "None"
 	a.Upgrade.Upgrade.Enabled = s.level < 20
-	a.Bank.Collect.Enabled = s.bank >= 1
-	a.Bank.Label.Line2.Text = "$" .. math.floor(s.bank)
+	Crates.refresh(s)
 	local rate = 0
 	for i,slot in s.slots do
 		local anchor = slot.pad.StandAnchor
@@ -189,6 +190,18 @@ local function claim(s)
 	tell(s, count > 0 and ("Cash bonus +" .. (count*2) .. "%") or "Finish a set to claim its bonus")
 end
 
+local function addOwned(s, unit)
+	table.insert(s.owned,unit)
+	local node = Instance.new("Configuration")
+	node.Name = tostring(#s.owned)
+	node:SetAttribute("Family", unit.family)
+	node:SetAttribute("Variant", unit.id)
+	node:SetAttribute("Form", unit.form)
+	node:SetAttribute("Slot", 0)
+	node.Parent = s.ownedFolder
+	unit.node = node
+end
+
 local function activate(s, action, index)
 	local a = s.station
 	local t = now()
@@ -254,17 +267,7 @@ local function activate(s, action, index)
 			s.owner:SetAttribute("ArrowFamily",nil)
 			s.owner:SetAttribute("ArrowForm",nil)
 			a:SetAttribute("Held",false)
-			table.insert(s.owned,unit)
-			if s.ownedFolder then
-				local node = Instance.new("Configuration")
-				node.Name = tostring(#s.owned)
-				node:SetAttribute("Family", unit.family)
-				node:SetAttribute("Variant", unit.id)
-				node:SetAttribute("Form", unit.form)
-				node:SetAttribute("Slot", slot.index)
-				node.Parent = s.ownedFolder
-				unit.node = node
-			end
+			addOwned(s, unit)
 			s.book:SetAttribute(Atlas.token(unit.family,unit.id,unit.form),true)
 			setUnit(s,slot,unit,t+1.4)
 			offer(s)
@@ -272,11 +275,8 @@ local function activate(s, action, index)
 				if sessions[s.owner] == s then tell(s,Atlas.parts[unit.family][3][unit.id][1] .. " awakened!") end
 			end)
 		end
-	elseif action == "Collect" then
-		local amount = math.floor(s.bank)
-		s.bank -= amount
-		s.cash.Value += amount
-		tell(s,"Collected $" .. amount)
+	elseif action == "Collect" or action == "Sell" or action == "Enhance" then
+		Crates.use(s, action, tell)
 	elseif action == "Upgrade" then
 		if s.level < 20 and spend(s,s.level*1000) then
 			s.level += 1
@@ -298,7 +298,7 @@ local function activate(s, action, index)
 		for _,slot in s.slots do
 			if slot.unit and slot.nextBox-t <= 4 then gain += value(s,slot.unit)*Atlas.period end
 		end
-		if gain <= 199 then tell(s,"Wait for more than $199 of boxes in transit") return end
+		if gain <= 199 then tell(s,"Wait for more than $199 of gems in transit") return end
 		if spend(s,199) then
 			for _,slot in s.slots do
 				if slot.unit and slot.nextBox-t <= 4 then
@@ -324,10 +324,26 @@ function Farm.attach(player, plot)
 	local s = {owner=player, cash=player.leaderstats.Cash, book=book, ownedFolder=ownedFolder, station=a, slots={}, owned={},
 		bank=0, claims=0, level=1, auto=false, boost=1, untilTime=0, lastLuckSec=0, last=0, connections={}}
 	sessions[player] = s
+	Crates.attach(s)
 	s.cash.Value = Atlas.starter
 	for i=1,10 do
 		local pad = plot.StandPads["StandPad"..i]
 		s.slots[i] = {pad=pad, index=i}
+	end
+	if preview then
+		for family, group in Atlas.parts do
+			for id in group[3] do
+				for form in Atlas.forms do
+					book:SetAttribute(Atlas.token(family, id, form), true)
+				end
+				addOwned(s, {family=family, id=id, form=1})
+			end
+		end
+		-- One running slot makes the full production cycle visible on spawn.
+		local first = s.slots[1]
+		first.bought = true
+		first.pad:SetAttribute("Bought",true)
+		setUnit(s, first, s.owned[1], now())
 	end
 	for _,pr in plot:GetDescendants() do
 		if not pr:IsA("ProximityPrompt") then continue end
@@ -389,6 +405,7 @@ function Farm.detach(player)
 	local s = sessions[player]
 	if not s then return end
 	sessions[player] = nil
+	Crates.detach(s)
 	for _,conn in s.connections do conn:Disconnect() end
 	for _,slot in s.slots do
 		for _,k in {"Form","Family","Start","Bought","Variant","Skipped"} do slot.pad:SetAttribute(k,nil) end
