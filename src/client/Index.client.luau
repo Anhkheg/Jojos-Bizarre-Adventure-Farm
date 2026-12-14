@@ -116,7 +116,8 @@ local function showPreview(id)
 	inspect.Form.TextColor3=hex(mut[2])
 	inspect.Portrait.Edge.Color=hex(mut[2])
 	inspect.Portrait.BackgroundColor3=hex("110D23"):Lerp(hex(mut[2]),.17)
-	local how=mut.cost and "Fusion House  •  10 slots required" or string.format("%.6g%% per roll",mut.chance)
+	local how=mut.cost and "Fusion House  •  10 slots required"
+		or string.format("%.6g%% per roll  •  1 in %s",mut.chance,string.format("%d",math.floor(100/mut.chance+.5)):reverse():gsub("(%d%d%d)","%1,"):reverse():gsub("^,",""))
 	inspect.Description.Text=row[3].."\n\n"..mut.description.."\n"..how
 	inspect.Count.Text=string.format("%s   •   $%.2f/s",found and "Collected" or "Undiscovered",Atlas.rate(family,form,book:GetAttribute("Claims")))
 	inspect.Evolve.Visible=mut.cost~=nil and not found
@@ -301,8 +302,19 @@ end)
 
 local output=Instance.new("AudioDeviceOutput",gui)
 local function chime(indexId)
-	local heavenly=Atlas.forms[indexId].effect=="heaven"
-	for j,speed in (heavenly and {1,1.26,1.5,2} or {.94,.74,.56,.38}) do
+	local mut=Atlas.forms[indexId]
+	-- Each announced tier gets its own motif; Transcendent forms keep the longest fanfare.
+	local motifs={
+		Mythical={.8,1,1.2},
+		Divine={1,1.26,1.5,1.26,1.5},
+		Exclusive={.7,.94,1.26,1.5},
+		Fusion={.6,.8,.6,1.2},
+	}
+	local notes=motifs[mut.tier]
+	if mut.tier=="Transcendent" then
+		notes=mut.effect=="heaven" and {1,1.26,1.5,2,2.5,3} or {.94,.74,.56,.38,.28,.2}
+	end
+	for j,speed in (notes or {1,1.26}) do
 		task.delay(j*.14,function()
 			local sound=Instance.new("AudioPlayer")
 			sound.Asset="rbxasset://sounds/volume_slider.ogg"

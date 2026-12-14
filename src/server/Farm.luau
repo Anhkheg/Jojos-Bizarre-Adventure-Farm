@@ -207,8 +207,11 @@ end
 local function announce(s,unit)
 	local form = Atlas.forms[unit.form]
 	local name = form[1].." "..Atlas.key(unit.family,unit.id)
-	if form.tier == "Transcendent" then
-		remote:FireAllClients("★ "..s.owner.DisplayName.." summoned "..name.."!", unit.form)
+	-- Mythical and rarer rolls, Stand-exclusive evolutions and fusions are announced to the whole server.
+	local loud = {Mythical=true, Divine=true, Transcendent=true, Exclusive=true, Fusion=true}
+	if loud[form.tier] then
+		local star = form.tier == "Transcendent" and "★★★ " or form.tier == "Divine" and "★★ " or "★ "
+		remote:FireAllClients(star..s.owner.DisplayName.." summoned "..name.." ["..form.tier.."]!", unit.form)
 	else
 		tell(s, name.." awakened!")
 	end
