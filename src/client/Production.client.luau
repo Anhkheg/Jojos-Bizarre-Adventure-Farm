@@ -3,6 +3,7 @@
 local RS = game:GetService("ReplicatedStorage")
 local player = game:GetService("Players").LocalPlayer
 local Atlas = require(RS:WaitForChild("Shared"):WaitForChild("Atlas"))
+local FX = require(script.Parent:WaitForChild("StandVisuals"))
 local models = RS:WaitForChild("StandModels")
 local plots = workspace:WaitForChild("Plots")
 local cf, rot = CFrame.new,CFrame.Angles
@@ -82,7 +83,15 @@ local function show(s, name, template, frame, scale, form)
 	if not m then
 		m = template:Clone()
 		if scale then m:ScaleTo(scale) end
-		if form then
+		if name=="pair" then
+			s.motion = FX.apply(m.Stand,form,true)
+			s.limbs = {}
+			for _,limb in m.Stand:GetChildren() do
+				if limb:IsA("Model") and limb.Name~="Aura" then
+					s.limbs[limb] = m.Stand:GetPivot():ToObjectSpace(limb:GetPivot())
+				end
+			end
+		elseif form then
 			local color = Color3.fromHex(Atlas.forms[form][2])
 			for _,part in m:GetDescendants() do
 				if part.Name=="Flux" or part.Name=="Satellite" or part.Name=="CrestGem" then part.Color=color end
@@ -180,21 +189,34 @@ local function slot(pad,t,origin,stationModel)
 	local start = pad:GetAttribute("Start")
 	local family,form = pad:GetAttribute("Family"),pad:GetAttribute("Form")
 	local s = scene(pad,start or "Blank")
-	if not start or t < start or not family or not form or not models:FindFirstChild(pad:GetAttribute("StandId")) then
+	if not start or t < start or not family or not form or not models:FindFirstChild(pad:GetAttribute("StandId") or "") then
 		show(s,"blank",models.Blank,facing)
-		if start and family then
+		if start and family and form then
 			local frac = math.clamp((start-t)/1.4,0,1)
 			local height = 3+13*frac^2
 			show(s,"fall",arrow(family),facing*cf(0,height,0)*rot(0,t*5,-pi/2),1.2,form)
 			local ring = show(s,"summonRing",ringTemplate,facing*cf(0,-0.45,0)*rot(0,0,pi/2))
 			ring.PrimaryPart.Color = Color3.fromHex(Atlas.forms[form][2])
 			ring:ScaleTo(0.4 + frac * 1.1)
+			local mutation = Atlas.forms[form]
+			if mutation.tier=="Transcendent" then
+				local collapse=mutation.effect=="singular"
+				local u=collapse and frac or 1-frac
+				for j=1,8 do
+					local theta=j*pi/4+u*6
+					local spark=show(s,"star"..j,burstTemplate,facing*rot(0,theta,0)*cf(u*4,1+u*6,0))
+					spark.PrimaryPart.Color=Color3.fromHex(mutation[2])
+					spark:ScaleTo(.09+u*.18)
+				end
+				ring:ScaleTo(.25+u*2)
+			end
 		end
 		return
 	end
 	hide(s,"blank")
 	hide(s,"fall")
 	hide(s,"summonRing")
+	if s.star1 then for j=1,8 do hide(s,"star"..j) end end
 	local elapsed = t-start
 	local phase = elapsed % Atlas.period
 	local endTime = start+elapsed-phase+Atlas.period
@@ -206,10 +228,17 @@ local function slot(pad,t,origin,stationModel)
 	local advance = math.clamp(math.min(phase-.32,3.4-phase)*3,0,1)
 	local pose = facing * cf(-1.02+.7*advance,.92+.15*sin(elapsed*3),.62-advance*2.3) * rot(0,-.13+thrust*.25,0)
 	stand:PivotTo(pose)
-	for j,name in {"Left","Right"} do
-		local punch = math.max(0,thrust*(j==1 and 1 or -1))
-		stand[name]:PivotTo(pose*cf((j==1 and -1 or 1)*(1.39-punch*.75),2.4+.46*punch,-.16-1.48*punch)*rot(.15*punch,0,0))
+	for limb,base in s.limbs do
+		local number=tonumber(limb.Name:match("%d+"))
+		if number then
+			limb:PivotTo(pose*base*cf(.16*sin(elapsed*4+number),.23*sin(elapsed*3+number),-advance*(1+.7*sin(number+elapsed*6))))
+		else
+			local sign=limb.Name=="Left" and 1 or -1
+			local punch=math.max(0,thrust*sign)
+			limb:PivotTo(pose*base*rot(1.37*punch,0,-sign*.17*punch))
+		end
 	end
+	s.motion(t)
 	if phase < 6 then
 		hide(s,"gem")
 		hide(s,"ripple")

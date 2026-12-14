@@ -2,43 +2,24 @@
 
 ## Playable collection
 
-The local place contains **42 original duos**. Each of seven arrow families has six possible pairs and every pair has eleven finishes, for **462 discoveries**. The historical character studies below are a separate reference catalog. The playable cast uses original names, block sculptures, head shapes and partner costumes.
+The Index has 56 Stands. The 18 sheet designs and 30 editable prototypes are joined by eight designs from the studies below so every exclusive has a base Stand. The partner names in `src/shared/Atlas.luau` are temporary. The studies are art references only.
 
-The [JoJo encyclopedia roster](https://jojowiki.com/List_of_stands) supplied the names, pairings and thumbnail references. The [Stand types overview](https://jojo.fandom.com/wiki/Stand_Types) distinguishes shape from behavior. [Your Bizarre Adventure’s Stands page](https://your-bizarre-adventure.fandom.com/wiki/Stands) informed the arrow acquisition idea. The two exact URLs in the request were inaccessible. No wiki art is embedded. All classifications, accent colors, odds, names of original pairs and payouts here are game design choices.
+Each arrow selects one of six Stand tiers and an independent mutation. Stand luck increases the relative weight of Rare and higher Stand tiers. A Stand is chosen uniformly within the offered tier when awakened. The server calculates income per second from the tier rate, the mutation multiplier, and the claimed set bonus. Production pays in ten-second batches.
 
-### How the cards read
+| Tier | Base chance | Income per second |
+|---|---:|---:|
+| Common | 45% | $5 |
+| Uncommon | 28% | $8 |
+| Rare | 16% | $13 |
+| Epic | 8% | $22 |
+| Legendary | 2.7% | $40 |
+| Ultra | 0.3% | $80 |
 
-Keep the human low on the left and the larger companion high on the right. At card size, reserve the center for a gold lock and the bottom for the chance. On discovery the lock disappears, the title and favorite star appear, and the lower third shows partner, mutation, factor and family. The seven families are original collection chapters. The chapter number in the Index counts the farm sets.
+## Mutations and fusion
 
-| Arrow | Color | 30% | 25% | 18% | 13% | 9% | 5% |
-|---|---|---|---|---|---|---|---|
-| Astral Court | #49D9FF | Midnight Radio · Aya Volt | Glass Comet · Rui Lux | Cosmic Velvet · Jin Arco | Deep Signal · Nell Vox | Blue Meridian · Téo Ora | Polaris Beat · Eve Sol |
-| Neon Borough | #FF70B7 | Sugar Rush · Yuna Kei | Arcade Ghost · Kai Fuse | Pink Static · Zia Mori | City Echo · Emi Cruz | Flash Fiction · Toni Vale | After Hours · Jun Cass |
-| Gilded Opera | #FFBF43 | Brass Halo · Elio Forte | Gold Dust · Gia Riva | Lemon Drop · Luca Mare | High Society · Lina Doro | Wild Honey · Nico Tre | Final Chord · Ciro Bell |
-| Tidal Prison | #49E4C1 | Lost Lagoon · Kira Rae | Sea Glass · Mina Tide | Paper Boat · Noa Gill | Riptide · Bea Cove | Silent Harbor · Arlo Reef | Black Current · Ola Jet |
-| Gyro Circuit | #A1E961 | Spin Doctor · Jade Park | Lime Light · Leo Mars | Relay Racer · Tess Pace | Dust Devil · Bo Flint | Turbo Bloom · Mira Ray | Velocity King · Zed North |
-| Violet Orchard | #B589FF | Night Blossom · Ren Lune | Fig Parade · Yuri Bloom | Plum Storm · Sora Vine | Sour Cherry · Io Hale | Garden State · Dev Sage | Eden Machine · Lou Nova |
-| Crimson Isles | #FF546A | Cherry Bomb · Ana Vela | Fire Coral · Ivo Shore | Magma Funk · Sam Alba | Lava Lamp · Kim Red | Red Horizon · Kit Peak | Sun Eclipse · Ro Dawn |
+`src/shared/Mutations.luau` defines the roll weights and visual styles. Normal has a 65% share. The remaining 35% is divided across 40 mutations, equally within each mutation tier. Ten fusions work on every Stand and 20 exclusives work on one Stand each. This gives 56 × 51 + 20 = 2,876 valid discoveries.
 
-### Arrow mutations
-
-All arrows roll a family with equal probability. The percentages on cards are conditional on buying that family and mutation. The normal finish is the baseline. All ten mutations work on every pair. A higher conveyor level adds 10% of the base weight per level to the mutated pool. Luck pads multiply that pool for two minutes. Normalize all weights again after applying boosts. The multiplier on an offered arrow stays fixed through purchase and activation.
-
-| Finish | Accent | Income | Starting chance | Motif |
-|---|---|---:|---:|---|
-| Normal | #CCD1E4 | ×1 | 55% | Natural armor |
-| Hamon | #FFE14B | ×1.25 | 15% | Sunlit breath |
-| Ripple | #6AF4C5 | ×1.5 | 10% | Water rings |
-| Stardust | #57BEFF | ×2 | 7% | Night sky |
-| Diamond | #5A88FF | ×2.5 | 4.5% | Faceted ice |
-| Golden Wind | #FFA53B | ×3 | 3.2% | Sunset gold |
-| Stone Ocean | #1ED1CE | ×4 | 2.2% | Tidal glass |
-| Spin | #91EF36 | ×5 | 1.5% | Gyroscope |
-| Crimson | #FF4569 | ×7 | 0.9% | Time fracture |
-| Requiem | #C16BFF | ×10 | 0.5% | Royal bloom |
-| Heaven | #FFEDAA | ×15 | 0.2% | Pale eclipse |
-
-Every pair shares a prototype rate of $5/s. A box is worth ten seconds of production at the current multiplier and set bonus. A completed six-card family in one finish grants a permanent +2% for that session after Claim All. Fractional cash stays in the collector until it makes a whole dollar. There is no per-character price or income table. The local session starts at $500 and has no paid currency or persistent save.
+Unlock all ten slots and visit Mutation Fusion in the plaza. Discover both listed ingredients on the same Stand to unlock a fusion. Discover three different non-Normal roll outcomes on an eligible Stand to unlock its exclusive. Select a recipe, inspect the card, and pay the displayed price. The originals stay in inventory and each evolution can be claimed once per Stand. The farm keeps its existing session-based inventory. Studio preview grants Normal entries only.
 
 ## Character studies
 
@@ -127,7 +108,7 @@ The type column is a staging shorthand. A guardian stands behind the partner. A 
 | Gold Experience Requiem | Giorno Giovanna | Guardian | Same curls and upward gaze | pearl shell opens around a pointed crown |
 | Sticky Fingers | Bruno Bucciarati | Guardian | Bob cut and white lapels | dark helmet zipper runs down a split seam |
 | Moody Blues | Leone Abbacchio | Guardian | White hair framing dark lips | lavender hood, forehead clock and rewind trail |
-| Sex Pistols | Guido Mista | Swarm | Six fingers indicated across both hands | tiny numbered figures argue in a circle |
+| STRONG PISTOLS | Tom | Swarm | Six fingers indicated across both hands | tiny numbered figures argue in a circle |
 | Aerosmith | Narancia Ghirga | Object | Orange headband and extended arms | small red plane banking over radar rings |
 | Purple Haze | Pannacotta Fugo | Guardian | Torn suit with guarded fists | violet diamond pattern and misted face shield |
 | Spice Girl | Trish Una | Guardian | Pink fringe and hand on hip | coral plates flex around a soft square |

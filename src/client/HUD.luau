@@ -217,7 +217,9 @@ local function wire(gui: ScreenGui)
 				end
 			end
 			table.sort(entries, function(a, b)
-				if a.form ~= b.form then return a.form > b.form end
+				local first = Atlas.rate(a.family,a.form)
+				local second = Atlas.rate(b.family,b.form)
+				if first~=second then return first>second end
 				return a.idx < b.idx
 			end)
 			if countLabel then
@@ -248,6 +250,20 @@ local function wire(gui: ScreenGui)
 				stroke.Thickness = 2
 				stroke.Color = accent
 				stroke.Parent = card
+
+				if item.form>1 then
+					local gradient = Instance.new("UIGradient")
+					gradient.Color = ColorSequence.new({
+						ColorSequenceKeypoint.new(0,Color3.fromRGB(24,14,51)),
+						ColorSequenceKeypoint.new(.5,accent:Lerp(Color3.new(0,0,0),.36)),
+						ColorSequenceKeypoint.new(1,Color3.fromRGB(29,14,63)),
+					})
+					card.BackgroundColor3 = Color3.new(1,1,1)
+					gradient.Rotation = 35
+					gradient.Offset = Vector2.new(-.54,0)
+					gradient.Parent = card
+					TweenService:Create(gradient,TweenInfo.new(formData.tier=="Transcendent" and .9 or 2.3,Enum.EasingStyle.Sine,Enum.EasingDirection.InOut,-1,true),{Offset=Vector2.new(.54,0)}):Play()
+				end
 
 				local mutLabel = Instance.new("TextLabel")
 				mutLabel.BackgroundTransparency = 1
@@ -295,7 +311,7 @@ local function wire(gui: ScreenGui)
 				famLabel.Font = Enum.Font.FredokaOne
 				famLabel.TextScaled = true
 				famLabel.TextColor3 = famColor
-				famLabel.Text = famData[1]
+				famLabel.Text = famData[1].." • $"..string.format("%.2f",Atlas.rate(item.family,item.form,player.Discoveries:GetAttribute("Claims"))).."/s"
 				famLabel.Parent = card
 
 				local btn = Instance.new("TextButton")
