@@ -73,13 +73,23 @@ local function station(a,t)
 end
 
 local function slot(pad,t,origin)
-	if not pad:GetAttribute("Bought") then clear(pad) return end
-	local start = pad:GetAttribute("Start")
-	local family,form = pad:GetAttribute("Family"),pad:GetAttribute("Form")
-	local s = scene(pad,start or "Blank")
 	local pos = origin:PointToObjectSpace(pad.StandAnchor.Position)
 	local side = math.sign(pos.X)
 	local facing = origin * cf(pos.X,pos.Y-.13,pos.Z) * rot(0,side*1.39,0)
+	if not pad:GetAttribute("Bought") then
+		-- Locked slots still show a faded blank user waiting for a buyer.
+		local s = scene(pad,"Locked")
+		if not s.ghost then
+			local ghost = show(s,"ghost",models.Blank,facing)
+			for _,part in ghost:GetDescendants() do
+				if part:IsA("BasePart") then part.Transparency = math.max(part.Transparency,.6) end
+			end
+		end
+		return
+	end
+	local start = pad:GetAttribute("Start")
+	local family,form = pad:GetAttribute("Family"),pad:GetAttribute("Form")
+	local s = scene(pad,start or "Blank")
 	if not start or t < start or not family or not form or not models:FindFirstChild(pad:GetAttribute("StandId")) then
 		show(s,"blank",models.Blank,facing)
 		if start and family then
