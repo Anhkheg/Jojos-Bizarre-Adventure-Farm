@@ -228,9 +228,9 @@ function FX.apply(stand, index, world)
 
 	if index == 1 then
 		local name = stand:GetAttribute("Design")
-		if name == "The Hand" or name == "Sticky Fingers" or name == "Echoes ACT 3" or name == "Aerosmith" then
+		if name == "The Palm" or name == "Sticky Knuckles" or name == "Reverb ACT 3" or name == "Aero Ace" then
 			loop(Vector3.zero, r * 1.12, color, rot(1.31, 0, -.38), 5.35)
-		elseif name == "Red Hot Chili Pepper" then
+		elseif name == "White Hot Pepper" then
 			for _, s in { -1, 1 } do
 				for j = 0, 5 do
 					line(
@@ -241,7 +241,7 @@ function FX.apply(stand, index, world)
 					)
 				end
 			end
-		elseif name == "Magician's Red" or name == "Star Platinum" or name == "Purple Haze" or name == "The World" then
+		elseif name == "Sorcerer's Red" or name == "Star Palladium" or name == "Violet Haze" or name == "The Realm" then
 			for _, s in { -1, 1 } do
 				for j = 1, 6 do
 					local p = shape(
@@ -255,7 +255,7 @@ function FX.apply(stand, index, world)
 					table.insert(pulsing, p)
 				end
 			end
-		elseif name == "Hierophant Green" then
+		elseif name == "Hierarch Emerald" then
 			loop(Vector3.zero, r * 1.08, color, rot(1.15, .3, -.25), 5.8)
 		end
 	end

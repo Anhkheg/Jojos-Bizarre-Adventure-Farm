@@ -9,85 +9,87 @@ Atlas.crateHeightLimit = 2048 -- Maximum Size.Y of each continuous wall.
 Atlas.slotPrices = {50,100,150,200,300,400,500,650,800,1000}
 Atlas.forms = Mutation.forms
 Atlas.mutation = Mutation
--- Each row: name, palette, roster, required count, income/s and costs.
+-- Each row: name, partner, description, sid. Names, StandIds and tiers come from the
+-- JC Studio Stand Collection V3 pack (StandId / DisplayName / StandTier on each model in StandModels).
+-- Each tier: palette, roster, required count, income/s and costs.
 Atlas.parts = {
 	{"Common", "48D6EC", {
-		{"Hermit Purple", "Henry", "Divination • Thorny vines channel energy and reveal distant scenes."},
-		{"Echoes ACT 1", "Ian", "Small green larval creature with a long segmented tail."},
-		{"Harvest", "Mary", "Colony of tiny yellow beetle-like collectors."},
-		{"Bad Company", "Kyle", "Miniature military-style colony; infantry and tracked vehicle props."},
-		{"Moody Blues", "Miles", "Sleek purple replay humanoid with forehead timer."},
-		{"Tusk ACT 1", "Paul", "Tiny pink floating creature with elongated ears and star motifs."},
-		{"King Nothing", "Dean", "Puzzle-piece scent-tracking humanoid with pointed head."},
-		{"Midnight Radio", "Aya Volt", "Picks up distant signals through its twin antennas."},
-		{"Arcade Ghost", "Kai Fuse", "Leaves a flickering afterimage to distract opponents."},
-		{"Sea Glass", "Mina Tide", "Refracts light into a shimmering coastal mirage."},
+		{"Hermit Violet", "Henry", "Divination • Thorny vines channel energy and reveal distant scenes.", sid="S006"},
+		{"Six Pistols", "Tom", "Swarm • Six numbered gold companions redirect shots in flight.", sid="S016"},
+		{"Aero Ace", "Will", "Reconnaissance • A propeller fighter tracks motion from above.", sid="S017"},
+		{"Matte Request", "Mina Tide", "Small winged creature with a long neck that keeps its secrets close.", sid="S030"},
+		{"The Jester", "Peter", "Sand construct on four wheels with a feathered crest.", sid="S031"},
+		{"Reverb ACT 1", "Ian", "Small green larval creature with a long segmented tail.", sid="S037"},
+		{"Reaper Swarm", "Mary", "Colony of tiny yellow beetle-like collectors.", sid="S040"},
+		{"Rogue Company", "Kyle", "Miniature squad of scouts riding a tracked vehicle.", sid="S041"},
+		{"Foam Fighters", "Nina", "Green plankton colony humanoid with raised cells and bubbles.", sid="S052"},
+		{"Fang ACT 1", "Paul", "Tiny pink floating creature with long ears and star motifs.", sid="S055"},
 	}, count=10, base=2, unlock=0, roll=40},
 	{"Uncommon", "77EA60", {
-		{"STRONG PISTOLS", "Tom", "Swarm • Six numbered gold companions redirect shots in flight."},
-		{"Aerosmith", "Will", "Reconnaissance • A blue radar field tracks motion from above."},
-		{"The Fool", "Peter", "Sand construct, canine vehicle silhouette, wheels and feather crest."},
-		{"Anubis", "Adam", "Bound sword with jackal spirit display."},
-		{"Horus", "Grace", "Skeletal pterosaur-headed ice creature with multiple taloned limbs."},
-		{"Echoes ACT 2", "Ruby", "Small armored creature with a detachable pointed tail."},
-		{"Highway Star", "Josh", "Lean purple humanoid with segmented body and footprint effect pieces."},
-		{"Spice Girl", "Lily", "Pink humanoid with cross and stud motifs."},
-		{"Kiss", "Ella", "Gold and magenta humanoid with lip and sticker-inspired markings."},
-		{"Foo Fighters", "Nina", "Green plankton colony humanoid with broad head and organic tendrils."},
-		{"Tusk ACT 2", "Jess", "Bulbous mechanical head, tiny lower face, small limbs."},
-		{"Dust Devil", "Bo Flint", "Whips loose grit into spiralling gusts."},
-		{"Death Thirteen", "Louis", "Floating hooded jester skull and scythe."},
-		{"Hanged Man", "Clark", "Bandaged humanoid, reflective metallic details and blade forearm."},
-		{"Sheer Heart Attack", "Seth", "Tracked miniature tank with skull-cat face."},
+		{"Hierarch Emerald", "Sam", "Long-range control • Emerald lattice threads restrain targets.", sid="S003"},
+		{"Sorcerer's Red", "Leo", "Flame manipulation • A feathered mantle feeds sweeping firestorms.", sid="S004"},
+		{"Heaven's Gate", "Eli", "Information control • Sealed pages reveal and rewrite memories.", sid="S010"},
+		{"Sticky Knuckles", "Lucas", "Zippers • Blue seams open passages through solid surfaces.", sid="S015"},
+		{"Paisley Plaza", "Aya Volt", "Navigation • Paisley patterns chart the route through any city.", sid="S027"},
+		{"The Hustler", "Kai Fuse", "Wearable overlay that clings to its user like a second skin.", sid="S029"},
+		{"Anubian Blade", "Adam", "Bound sword that learns every blow it blocks.", sid="S033"},
+		{"Horus Frost", "Grace", "Winged ice creature with taloned legs.", sid="S034"},
+		{"Hanging Man", "Clark", "Bandaged humanoid that travels through reflections.", sid="S036"},
+		{"Reverb ACT 2", "Ruby", "Small armored creature with a detachable pointed tail.", sid="S038"},
+		{"Highway Nova", "Josh", "Lean humanoid with raised lattice lines and footprint emblems.", sid="S042"},
+		{"Moody Indigo", "Miles", "Sleek replay humanoid with a 00:45 forehead timer.", sid="S045"},
+		{"Spice Lady", "Lily", "Pink humanoid with cross emblems, cuffs and lacing.", sid="S046"},
+		{"Blown Kiss", "Ella", "Gold and magenta humanoid with lip and sticker markings.", sid="S050"},
+		{"King of Nothing", "Dean", "Puzzle-piece tracker with three floating pieces.", sid="S060"},
 	}, count=15, base=6, unlock=600, roll=150},
 	{"Rare", "478DFF", {
-		{"Hierophant Green", "Sam", "Long-range control • Emerald threads restrain targets and scatter gems."},
-		{"Magician's Red", "Leo", "Flame manipulation • A blazing mantle feeds sweeping firestorms."},
-		{"Silver Chariot", "Finn", "Speed • Silver trails follow a flurry of precise thrusts."},
-		{"Echoes ACT 3", "Jim", "Resonance • Green sound waves pin targets with heavy echoes."},
-		{"Stone Free", "Alice", "Unspools into cyan threads to bind and sense movement."},
-		{"White Album", "Mike", "Wearable pale ice armor with rounded helmet, vents, and skates."},
-		{"Diver Down", "Nate", "Green muscular humanoid with a diver helmet and D motif."},
-		{"Under World", "Tim", "Angular tan humanoid with excavation-inspired markings."},
-		{"Scary Monsters", "Kate", "Raptor transformation proxy with long tail and clawed limbs."},
-		{"Metallica", "Jake", "Colony of tiny iron creatures with hollow mouths."},
-		{"Green Green Grass of Home", "Logan", "Small green creature with leaf-like head protrusions."},
-		{"Ball Breaker", "Harry", "Small green sphere-like spinning spirit with segmented shell."},
-		{"The Hand", "Owen", "Space erasure • Blue arcs close the gap with a single sweep."},
-		{"Red Hot Chili Pepper", "Noah", "Conduction • Yellow arcs flow through power lines at high speed."},
+		{"Silver Cavalier", "Finn", "Speed • Silver trails follow a flurry of precise thrusts.", sid="S005"},
+		{"The Palm", "Owen", "Space erasure • One sweep of the open glove closes any gap.", sid="S009"},
+		{"Reverb ACT 3", "Jim", "Resonance • Sound waves pin targets with heavy echoes.", sid="S011"},
+		{"White Hot Pepper", "Noah", "Conduction • Arcs of current race through power lines.", sid="S012"},
+		{"Violet Haze", "Luke", "Virus • A violet haze spreads from shattered capsules.", sid="S018"},
+		{"Stone Unbound", "Alice", "Unspools into threads to bind and sense movement.", sid="S019"},
+		{"Death Fourteen", "Louis", "Hooded dream reaper with a staff and pleated cape.", sid="S035"},
+		{"Sheer Heart Strike", "Seth", "Tracked miniature tank with a spinning beacon.", sid="S039"},
+		{"Ivory Album", "Mike", "Pale ice armor with a rounded helmet that glides on skate runners.", sid="S047"},
+		{"Metallic Choir", "Jake", "Choir of six iron figures with hollow mouths.", sid="S048"},
+		{"Deep Diver", "Nate", "Muscular humanoid with a diver helmet and twin air reservoirs.", sid="S051"},
+		{"Green Grass of Haven", "Logan", "Small green creature with a sprouting head.", sid="S053"},
+		{"Under Realm", "Tim", "Angular humanoid with seam stitches, horns and shoulder spirals.", sid="S054"},
+		{"Fang ACT 2", "Jess", "Bulbous mechanical head, star helmet and turning forearms.", sid="S056"},
 	}, count=14, base=18, unlock=6500, roll=600},
 	{"Epic", "D682FF", {
-		{"Heaven's Door", "Eli", "Information control • Floating pages reveal and rewrite memories."},
-		{"Gold Experience", "Oliver", "Life creation • Golden sparks turn objects into living creatures."},
-		{"Sticky Fingers", "Lucas", "Zippers • Blue seams open passages through solid surfaces."},
-		{"Purple Haze", "Luke", "Virus • A violet haze spreads from shattered capsules."},
-		{"Tusk ACT 3", "May", "Elongated mechanical pink creature with articulated arms."},
-		{"Weather Report", "Ryan", "Clouds gather to shape storms and atmospheric pressure."},
-		{"Whitesnake", "Matt", "Floating discs carry stolen memories and powers."},
-		{"Cream", "Emma", "Dark hulking humanoid with skull-like mask and void mouth."},
+		{"Wild Diamond", "Ben", "Restoration • Shards reassemble broken objects on contact.", sid="S007"},
+		{"Killer Empress", "Alex", "Detonation • Sparks mark objects that erupt on command.", sid="S008"},
+		{"Golden Essence", "Oliver", "Life creation • Golden sparks turn objects into living creatures.", sid="S013"},
+		{"Weather Forecast", "Ryan", "Clouds gather to shape storms and atmospheric pressure.", sid="S020"},
+		{"White Serpent", "Matt", "Floating discs carry stolen memories and powers.", sid="S021"},
+		{"Soft & Slick", "Jay", "Translucent bubbles carry properties away from their source.", sid="S025"},
+		{"Ivory Void", "Emma", "Hooded humanoid whose mouth swallows everything it passes.", sid="S032"},
+		{"Savage Monsters", "Kate", "Raptor transformation with a biting jaw and long tail.", sid="S059"},
 	}, count=8, base=50, unlock=48000, roll=3000},
 	{"Legendary", "FFBF39", {
-		{"Star Platinum", "Steve", "Close-range power • Rapid, precise barrages in a violet impact aura."},
-		{"The World", "Max", "Time stop • Golden light flickers as time stands still."},
-		{"Crazy Diamond", "Ben", "Restoration • Pink shards reassemble broken objects on contact."},
-		{"Killer Queen", "Alex", "Detonation • Violet sparks mark objects that erupt on command."},
-		{"King Crimson", "Jack", "Time erasure • A second face sees ahead through crimson afterimages."},
-		{"Soft & Wet", "Jay", "Translucent bubbles carry properties away from their source."},
+		{"Star Palladium", "Steve", "Close-range power • Rapid, precise barrages in a violet impact aura.", sid="S001"},
+		{"The Realm", "Max", "Time stop • Golden light flickers as time stands still.", sid="S002"},
+		{"Crimson Monarch", "Jack", "Time erasure • A second face sees ahead through crimson afterimages.", sid="S014"},
+		{"Crescent Moon", "Chris", "A tilted gravity field turns the landscape inside out.", sid="S022"},
+		{"November Storm", "Bo Flint", "Four-legged storm canopy that brings a steady rain.", sid="S028"},
+		{"Fang ACT 3", "May", "Elongated mechanical creature with articulated limbs and vanes.", sid="S057"},
 	}, count=6, base=130, unlock=540000, roll=18000},
 	{"Mythic", "FF407C", {
-		{"C-Moon", "Chris", "A tilted gravity field turns the landscape inside out."},
-		{"D4C", "Andy", "Stitched seams open passages between parallel worlds."},
-		{"Chariot Requiem", "Zack", "Dark silhouette with broad brim hat, cloak and pointed boots."},
+		{"Dirty Deals Done Cheap", "Andy", "Stitched seams open passages between parallel worlds.", sid="S024"},
+		{"Cavalier Requiem", "Zack", "Dark silhouette with a broad hat, folded cape and pointed boots.", sid="S044"},
+		{"Sphere Breaker", "Harry", "Green orb core wrapped in two floating rings.", sid="S058"},
 	}, count=3, base=320, unlock=4200000, roll=90000},
 	{"Transcendent", "77F7EF", {
-		{"Gold Experience Requiem", "Anna", "Gold organic armor, arrow-shaped crest, magenta details."},
-		{"Wonder of U", "Dan", "An ominous shadow brings calamity to anyone in pursuit."},
-		{"Made in Heaven", "Ava", "Centaur-like white horse lower body, human upper torso, clock detail."},
-		{"Tusk ACT 4", "Rose", "Golden horseshoes trace the path of an infinite spin."},
+		{"Fang ACT 4", "Rose", "Golden horseshoes trace the path of an infinite spin.", sid="S023"},
+		{"Wonder of You", "Dan", "An ominous shadow brings calamity to anyone in pursuit.", sid="S026"},
+		{"Golden Essence Requiem", "Anna", "Gold organic armor with ladybug shells and arrow inlays.", sid="S043"},
+		{"Forged in Heaven", "Ava", "Winged horse body, rider torso and a ticking chest clock.", sid="S049"},
 	}, count=4, base=800, unlock=18000000, roll=400000},
 }
 
-local seen, count = {}, 0
+local seen, seenId, count = {}, {}, 0
 Atlas.maxGroup = 0
 for i, group in Atlas.parts do
 	local prev = Atlas.parts[i-1]
@@ -97,7 +99,9 @@ for i, group in Atlas.parts do
 	Atlas.maxGroup = math.max(Atlas.maxGroup, #group[3])
 	for _, stand in group[3] do
 		assert(not seen[stand[1]], "Duplicate Stand: "..stand[1])
+		assert(stand.sid and not seenId[stand.sid], "Missing or duplicate StandId: "..stand[1])
 		seen[stand[1]] = true
+		seenId[stand.sid] = true
 		count += 1
 		table.freeze(stand)
 	end
@@ -112,6 +116,10 @@ Atlas.price = Atlas.parts[1].roll
 
 function Atlas.key(family, id)
 	return Atlas.parts[family][3][id][1]
+end
+
+function Atlas.sid(family, id)
+	return Atlas.parts[family][3][id].sid
 end
 
 function Atlas.token(family, id, form)
