@@ -307,4 +307,81 @@ function FX.apply(stand, index, world)
 	end
 end
 
+-- The Stand pack ships Motor6D rigs but no animation clips. Drive each joint by its
+-- name, with axes measured from the clone's rest pose so every rig family (R6, swarms,
+-- wheels, wings, tails) moves along its own layout. Call once per frame on a farm clone.
+function FX.rig(stand)
+	local root = stand.PrimaryPart or stand:FindFirstChildWhichIsA("BasePart", true)
+	local joints = {}
+	if not root then
+		return function() end
+	end
+	local rest = root.CFrame
+	for _, m in stand:GetDescendants() do
+		if not m:IsA("Motor6D") or not m.Part0 or not m.Part1 then
+			continue
+		end
+		local name = string.lower(m.Name)
+		local frame = rest:ToObjectSpace(m.Part0.CFrame * m.C0)
+		local j = {
+			motor = m,
+			n = tonumber(name:match("(%d+)$")) or #joints,
+			side = name:find("left") and 1 or name:find("right") and -1 or 0,
+		}
+		local function axis(v)
+			return frame:VectorToObjectSpace(v)
+		end
+		if name:find("shoulder") or (name:find("^pose") and name:find(" arm$")) then
+			j.kind, j.axis = "punch", axis(V(1, 0, 0))
+		elseif name:find("^spin") or name:find("^turn") or name:find("^roll") then
+			local s = m.Part1.Size
+			local a = (s.X <= s.Y and s.X <= s.Z) and V(1, 0, 0) or (s.Z < s.Y and V(0, 0, 1) or V(0, 1, 0))
+			j.kind, j.axis = "spin", m.C1:VectorToObjectSpace(a)
+			j.speed = name:find("^spin") and 16 or name:find("^roll") and 5 or name:find("hour") and .4 or 1.6
+		elseif name:find("wing") then
+			j.kind, j.axis = "flap", axis(V(0, 0, 1))
+		elseif name:find("tail") then
+			j.kind, j.axis = "sway", axis(V(0, 1, 0))
+		elseif name:find("^neck") then
+			j.kind, j.axis = "look", axis(V(0, 1, 0))
+		elseif name == "bite" then
+			j.kind, j.axis = "bite", axis(V(1, 0, 0))
+		elseif name:find("^pose %a+ %d+$") then
+			j.kind, j.frame = "swarm", frame
+		elseif name:find("coil") or name:find("curl") or name:find("crown") or name:find("braid") then
+			j.kind, j.axis = "coil", axis(V(0, 1, 0))
+		end
+		if j.kind then
+			table.insert(joints, j)
+		end
+	end
+	return function(t, thrust, advance)
+		thrust, advance = thrust or 0, advance or 0
+		for _, j in joints do
+			local k, n = j.kind, j.n
+			local pose
+			if k == "punch" then
+				local punch = j.side == 0 and math.abs(thrust) or math.max(0, thrust * j.side)
+				pose = CFrame.fromAxisAngle(j.axis, 1.45 * punch + .07 * math.sin(t * 2 + j.side))
+			elseif k == "spin" then
+				pose = CFrame.fromAxisAngle(j.axis, (t * j.speed) % (math.pi * 2))
+			elseif k == "flap" then
+				pose = CFrame.fromAxisAngle(j.axis, -j.side * .38 * math.sin(t * 6))
+			elseif k == "sway" then
+				pose = CFrame.fromAxisAngle(j.axis, .22 * math.sin(t * 3 - n * .6))
+			elseif k == "look" then
+				pose = CFrame.fromAxisAngle(j.axis, .14 * math.sin(t * 1.3))
+			elseif k == "bite" then
+				pose = CFrame.fromAxisAngle(j.axis, -.3 * (.5 + .5 * math.sin(t * 5)))
+			elseif k == "coil" then
+				pose = CFrame.fromAxisAngle(j.axis, .12 * math.sin(t * 2 + n))
+			else
+				local v = V(.16 * math.sin(t * 4 + n), .23 * math.sin(t * 3 + n), -advance * (1 + .7 * math.sin(n + t * 6)))
+				pose = CFrame.new(j.frame:VectorToObjectSpace(v))
+			end
+			j.motor.Transform = pose
+		end
+	end
+end
+
 return FX

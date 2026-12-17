@@ -35,7 +35,21 @@ for i,group in Atlas.parts do
 	q.Paint.Color = ColorSequence.new(color,color:Lerp(hex("251745"),.62))
 end
 panel.Families.CanvasSize = UDim2.fromOffset(0,#Atlas.parts*65+5)
+-- Keep the header lettering inside the ribbon, before its angled end.
+panel.Header.SFX.Position = UDim2.fromOffset(231,9)
+panel.Header.SFX.Size = UDim2.fromOffset(80,53)
 for k=1,Atlas.maxGroup do template(panel.Grid,"Card",k,12) end
+-- Use the clear band between the name and income. Keep the discovery
+-- badge visible without masking the middle of the Stand.
+for k=1,Atlas.maxGroup do
+	local card = panel.Grid["Card"..k]
+	card.Portrait.Position = UDim2.fromOffset(1,29)
+	card.Portrait.Size = UDim2.fromOffset(160,114)
+	card.Lock.Position = UDim2.fromOffset(7,33)
+	local badge = card.Lock:FindFirstChildOfClass("UIScale") or Instance.new("UIScale")
+	badge.Scale = .32
+	badge.Parent = card.Lock
+end
 for _,q in root.Forms:GetChildren() do
 	local j = tonumber(q.Name:match("^Form(%d+)$"))
 	if not j then continue end
@@ -363,23 +377,32 @@ local function portrait(view,id,open,large,item)
 	local camera=Instance.new("Camera")
 	camera.FieldOfView=32
 	local aspect = view.Size.X.Offset / view.Size.Y.Offset
-	local distance = math.max(size.Y * 2.28, (size.X + .25 * size.Z) / aspect * 2.12) + size.Z * .48
+	-- Show the tops of flatter rigs, including aircraft and tracked vehicles.
+	local elevation = not item and size.Y < size.Z * .8 and .38 or .083
+	local distance
+	if large then
+		local diameter = math.sqrt(size.X^2 + size.Z^2)
+		distance = math.max(size.Y + elevation * diameter, diameter / aspect) * 1.92 + diameter * .5
+	else
+		local height = size.Y + elevation * size.Z
+		local width = size.X + .13 * size.Z
+		distance = math.max(height,width/aspect) * 1.94 + (size.Z + .13 * size.X + elevation * size.Y) * .5
+	end
 	if not item and form > 1 then distance *= 1.10 end
-	if large then distance = math.max(distance, math.max(size.Z, size.X) * 2.15) end
-	camera.CFrame=CFrame.lookAt(Vector3.new(.13,.083,-1)*distance,Vector3.zero)
+	camera.CFrame=CFrame.lookAt(Vector3.new(.13,elevation,-1).Unit*distance,Vector3.zero)
 	camera.Parent=view
 	view.CurrentCamera=camera
 	view.Ambient=hex("9586A8")
 	view.LightColor=hex("FFF0D3")
 	view.LightDirection=Vector3.new(-.76,-.73,.48)
-	view.ImageColor3=hex(open and "FFFFFF" or "665F78")
+	view.ImageColor3=hex(open and "FFFFFF" or "C0B7D4")
 	clone.Parent=view
 	local motion=item and function() end or FX.apply(clone,form,false)
 	if large then
 		angle=.12
 		inspectMotion=function(t,dt)
 			if spinning then angle+=dt*.54 end
-			camera.CFrame=CFrame.lookAt(Vector3.new(math.sin(angle),.07,-math.cos(angle))*distance,Vector3.zero)
+			camera.CFrame=CFrame.lookAt(Vector3.new(math.sin(angle),elevation,-math.cos(angle)).Unit*distance,Vector3.zero)
 			motion(t)
 		end
 	else
@@ -404,11 +427,19 @@ run.PreRender:Connect(function()
 	end
 end)
 
+-- The full-size viewer replaces the grid; don't draw cards behind it.
+local function setPreviewVisible(open)
+	inspect.Visible = open
+	for _,v in {panel,root.Forms,root.Items,root.Gear,root.Foot,root.Bonus,root.Claim} do
+		v.Visible = not open and not lab.Visible
+	end
+end
+
 local function closePreview()
 	inspectMotion=nil
 	selected=nil
 	gearId=nil
-	inspect.Visible=false
+	setPreviewVisible(false)
 	clear(inspect.Portrait)
 end
 
@@ -417,7 +448,7 @@ local function showPreview(id)
 	local row=group[3][id]
 	local found=book:GetAttribute(Atlas.token(family,id,form))
 	selected=id
-	inspect.Visible=true
+	setPreviewVisible(true)
 	inspect.Stand.Text=row[1]
 	inspect.User.Text="User  •  "..row[2]
 	inspect.Family.Text=group[1].."  •  ".."Rank "..mut.rank
@@ -436,7 +467,7 @@ local function showGear(i)
 	closePreview()
 	gearId=i
 	local item=gear[i]
-	inspect.Visible=true
+	setPreviewVisible(true)
 	inspect.Evolve.Visible=false
 	inspect.Family.Text="ITEM INDEX"
 	inspect.Stand.Text=item[2]

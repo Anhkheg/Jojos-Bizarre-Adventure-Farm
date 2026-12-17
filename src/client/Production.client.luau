@@ -78,12 +78,34 @@ local function scene(key, serial)
 	return state
 end
 
-local function show(s, name, template, frame, scale, form)
+-- Keep a clear lane for the User throughout the lunge. Measure before adding
+-- aura geometry and fit only the displayed clone to the space between pads.
+local maxYaw = .16
+local function fitPair(s, pair, frame, pad)
+	local user, stand = pair.User, pair.Stand
+	local bounds, size = user:GetBoundingBox()
+	local center = pair:GetPivot():PointToObjectSpace(bounds.Position)
+	local platform = pad:FindFirstChild("Platform")
+	local radius = platform and platform.Size.Y / 2 or 3.6
+	local floorY = platform and platform.Position.Y + platform.Size.X / 2 - frame.Y or -.47
+	local userX = radius - size.X / 2 - .22
+	local shift = cf(userX - center.X, floorY + size.Y / 2 - center.Y, 0)
+	user:PivotTo(pair:GetPivot() * shift * pair:GetPivot():ToObjectSpace(user:GetPivot()))
+
+	local extent = stand:GetExtentsSize()
+	local span = extent.X + math.sin(maxYaw) * extent.Z
+	local fit = math.min(1, radius * 1.94 / span)
+	if fit < 1 then stand:ScaleTo(stand:GetScale() * fit) end
+	s.standX = userX - size.X / 2 - .35 - span * fit / 2
+end
+
+local function show(s, name, template, frame, scale, form, pad)
 	local m = s[name]
 	if not m then
 		m = template:Clone()
 		if scale then m:ScaleTo(scale) end
 		if name=="pair" then
+			fitPair(s, m, frame, pad)
 			s.motion = FX.apply(m.Stand,form,true)
 			s.limbs = {}
 			for _,limb in m.Stand:GetChildren() do
@@ -91,6 +113,8 @@ local function show(s, name, template, frame, scale, form)
 					s.limbs[limb] = m.Stand:GetPivot():ToObjectSpace(limb:GetPivot())
 				end
 			end
+			-- Pack Stands are Motor6D rigs; drive their joints instead of loose limb models.
+			s.rig = FX.rig(m.Stand)
 		elseif form then
 			local color = Color3.fromHex(Atlas.forms[form][2])
 			for _,part in m:GetDescendants() do
@@ -222,12 +246,12 @@ local function slot(pad,t,origin,stationModel)
 	local phase = elapsed % Atlas.period
 	local endTime = start+elapsed-phase+Atlas.period
 	local dir = -side
-	local pair = show(s,"pair",models[pad:GetAttribute("StandId")],facing,nil,form)
+	local pair = show(s,"pair",models[pad:GetAttribute("StandId")],facing,nil,form,pad)
 	local stand=pair.Stand
 	local hit = phase>.65 and phase<2.85
 	local thrust = hit and math.sin((phase-.65)*11) or 0
 	local advance = math.clamp(math.min(phase-.32,3.4-phase)*3,0,1)
-	local pose = facing * cf(-1.02+.7*advance,.92+.15*sin(elapsed*3),.62-advance*2.3) * rot(0,-.13+thrust*.25,0)
+	local pose = facing * cf(s.standX,.92+.15*sin(elapsed*3),.62-advance*2.3) * rot(0,-.055+thrust*(maxYaw-.055),0)
 	stand:PivotTo(pose)
 	for limb,base in s.limbs do
 		local number=tonumber(limb.Name:match("%d+"))
@@ -240,6 +264,7 @@ local function slot(pad,t,origin,stationModel)
 		end
 	end
 	s.motion(t)
+	s.rig(elapsed, thrust, advance)
 	if phase < 6 then
 		hide(s,"gem")
 		hide(s,"ripple")
