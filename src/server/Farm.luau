@@ -3,7 +3,55 @@ local RS = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local Atlas = require(RS.Shared.Atlas)
 local Crates = require(script.Parent.Crates)
-local preview = game:GetService("RunService"):IsStudio() and Atlas.previewInStudio
+do -- Configuration self-check: never rebalance, only report.
+	local checks, failed = Atlas.validate(), 0
+	for _, c in checks do
+		if not c[2] then
+			failed += 1
+			warn("[Economy] FAILED: "..c[1].." ("..c[3]..")")
+		end
+	end
+	print(string.format("[Economy] %d/%d probability & economy checks passed", #checks - failed, #checks))
+end
+-- Restore archived pairs on older local copies of the place. Never overwrite a custom model.
+local bank = RS:WaitForChild("StandModels")
+local archive = game.ServerStorage:FindFirstChild("RetiredPairs")
+for family, tier in Atlas.parts do
+	for _, row in tier[3] do
+		local model = bank:FindFirstChild(row[1])
+		if not model and archive then
+			for _, candidate in archive:GetChildren() do
+				if candidate:GetAttribute("Stand") == row[1] then
+					model = candidate:Clone()
+					model.Name = row[1]
+					model:SetAttribute("Partner", row[2])
+					model.Parent = bank
+					break
+				end
+			end
+		end
+		assert(model and model:FindFirstChild("Stand") and model:FindFirstChild("User"), "Missing Stand pair: "..row[1])
+		model:SetAttribute("Tier", family)
+		local stand = model.Stand
+		if not stand:GetAttribute("Aura") then
+			local visor = stand:FindFirstChild("Visor",true)
+			stand:SetAttribute("Aura", visor and visor:IsA("BasePart") and visor.Color or Color3.fromHex(tier[2]))
+		end
+	end
+end
+
+local plaza = workspace:FindFirstChild("Map") and workspace.Map:FindFirstChild("Plaza")
+local house = plaza and plaza:FindFirstChild("FusionHouse")
+if house then
+	for _, item in house:GetDescendants() do
+		if item:IsA("TextLabel") and item.Name=="Title" then item.Text="MUTATION LAB"
+		elseif item:IsA("TextLabel") and item.Name=="Subtitle" then item.Text="ODDS  •  INCOME  •  SIMULATOR"
+		elseif item:IsA("ProximityPrompt") and item.Name=="OpenFusion" then
+			item.ActionText="View statistics"
+			item.ObjectText="Mutation Lab"
+		end
+	end
+end
 local rng = Random.new()
 local Farm = {}
 local sessions = {}
@@ -37,14 +85,11 @@ local function spend(s, cost, buying)
 	return true
 end
 
-local function offer(s, saved)
-		local boost = if now() < s.untilTime then s.boost else 1
-	local family = saved and saved.family or Atlas.roll(Atlas.tierWeights(s.level, boost), rng)
-	local form = saved and saved.form or Atlas.roll(Atlas.formWeights, rng)
-	s.offer = {family=family, form=form}
+-- The conveyor displays the selected tier only. No random outcome exists before payment.
+local function offer(s)
 	s.ready = now() + 1.25
-	s.station:SetAttribute("Family", family)
-	s.station:SetAttribute("Form", form)
+	s.station:SetAttribute("Family", s.tier)
+	s.station:SetAttribute("Form", nil)
 	s.station:SetAttribute("Arrival", s.ready)
 end
 
@@ -78,7 +123,7 @@ local function setUnit(s, slot, unit, start)
 end
 
 local function value(s, unit)
-	return Atlas.rate(unit.family, unit.form, s.claims)
+	return Atlas.rate(unit.family, unit.form)
 end
 
 local function update(s)
@@ -86,37 +131,40 @@ local function update(s)
 	local held = s.held
 	local t = now()
 	local ready = t >= s.ready
-	local offerData = s.offer
-	local form = Atlas.forms[offerData.form]
-	a.Offer.Purchase.Enabled = ready and not held
-	a.Roll.Roll.Enabled = ready and not held
-	a.Recover.Recover.Enabled = ready and not held and s.previous ~= nil
-	a.Offer.Label.Enabled = ready and not held
-	a.Offer.Label.Line1.Text = form[1] .. "  ×" .. form[3]
-	a.Offer.Label.Line1.TextColor3 = Color3.fromHex(form[2])
-	a.Offer.Label.Line2.Text = Atlas.parts[offerData.family][1] .. " Arrow"
-	a.Offer.Label.Line3.Text = "$" .. Atlas.price
-	a.Offer.Purchase.ActionText = "Purchase • $" .. Atlas.price
-	a.Board.Face.Level.Text = "CONVEYOR LEVEL " .. s.level .. " / 20"
-	a.Board.Face.Hint.Text = held and "TAKE YOUR ARROW TO A SLOT" or 'COMPLETE A SET FOR <font color="#8AFF66">+2% CASH</font>'
-	a.Board.Face.Tag.Text = s.auto and "AUTO • SKIPPING NORMAL ARROWS" or "ROLL TO FIND A NEW ARROW"
-	if a:FindFirstChild("Settings") and a.Settings:FindFirstChild("Face") then
-		local settingsLabel = a.Settings.Face:FindFirstChild("Name")
-		if settingsLabel and settingsLabel:IsA("TextLabel") then
-			settingsLabel.Text = s.auto and "Auto Roll:\nON" or "Conveyor\nSettings"
-		end
-		a.Settings.Color = Color3.fromHex(s.auto and "4CE8FF" or "8EE03A")
+	local tier = Atlas.parts[s.tier]
+	local nextTier = Atlas.parts[s.level + 1]
+	local canRoll = ready and not held
+	local price = "$"..tier.roll
+	a.Offer.Purchase.Enabled = canRoll
+	a.Roll.Roll.Enabled = canRoll
+	a.Recover.Recover.Enabled = false
+	a.Recover.Label.Enabled = false
+	a.Offer.Label.Enabled = canRoll
+	a.Offer.Label.Line1.Text = tier[1]
+	a.Offer.Label.Line1.TextColor3 = Color3.fromHex(tier[2])
+	a.Offer.Label.Line2.Text = "Random mutation"
+	a.Offer.Label.Line3.Text = price
+	a.Offer.Purchase.ActionText = "Roll • "..price
+	a.Roll.Roll.ActionText = "Roll • "..price
+	a.Board.Face.Level.Text = tier[1].."  •  "..price.." / ROLL"
+	a.Board.Face.Hint.Text = held and "TAKE YOUR ARROW TO A SLOT" or "SELECT A TIER  •  ROLL ONCE"
+	a.Board.Face.Tag.Text = held and (Atlas.forms[held.form][1].."  •  "..Atlas.key(held.family,held.id)) or "OPEN INDEX FOR ODDS"
+	a.Settings.Settings.ActionText = "View odds"
+	a.Settings.Face:FindFirstChild("Name").Text = "Mutation\nLab"
+	for key, step in {Double=-1, Quad=1} do
+		local station = a[key]
+		local label = step == -1 and "Previous tier" or "Next tier"
+		station[key].ActionText = label
+		station[key].Enabled = not held and s.level > 1
+		station.Label.Line1.Text = label
+		station.Label.Line2.Text = Atlas.parts[(s.tier-1+step)%s.level+1][1]
+		station.Face.Factor.Text = step == -1 and "‹" or "›"
 	end
-	local luckLeft = s.untilTime > t and math.ceil(s.untilTime - t) or 0
-	if a:FindFirstChild("Double") and a.Double:FindFirstChild("Label") then
-		a.Double.Label.Line2.Text = (luckLeft > 0 and s.boost == 2) and ("ACTIVE • " .. luckLeft .. "s") or "$199"
-	end
-	if a:FindFirstChild("Quad") and a.Quad:FindFirstChild("Label") then
-		a.Quad.Label.Line2.Text = (luckLeft > 0 and s.boost == 4) and ("ACTIVE • " .. luckLeft .. "s") or "$399"
-	end
-	a.Upgrade.Label.Line3.Text = s.level >= 20 and "MAX" or ("$" .. s.level .. "K")
-	a.Recover.Label.Line1.Text = s.previous and Atlas.parts[s.previous.family][1] or "None"
-	a.Upgrade.Upgrade.Enabled = s.level < 20
+	a.Upgrade.Upgrade.ActionText = nextTier and ("Unlock "..nextTier[1].." • $"..nextTier.unlock) or "All tiers unlocked"
+	a.Upgrade.Label.Line1.Text = "Unlock tier"
+	a.Upgrade.Label.Line2.Text = nextTier and nextTier[1] or "Complete"
+	a.Upgrade.Label.Line3.Text = nextTier and ("$"..nextTier.unlock) or "MAX"
+	a.Upgrade.Upgrade.Enabled = nextTier ~= nil and not held
 	Crates.refresh(s)
 	local rate = 0
 	for i,slot in s.slots do
@@ -143,6 +191,9 @@ local function update(s)
 		label.Line4.Visible = unit ~= nil
 		label.Enabled = not unit or t >= slot.nextBox - Atlas.period
 	end
+	s.owner:SetAttribute("FarmIncome", rate)
+	s.owner:SetAttribute("UnlockedTier", s.level)
+	s.owner:SetAttribute("RollTier", s.tier)
 	a.Rate.Face.Amount.Text = string.format("$%.2f/s", rate)
 end
 
@@ -169,29 +220,6 @@ local function equip(s)
 	tell(s, "Highest earners equipped on purchased slots")
 end
 
-local function claim(s)
-	local count = 0
-	for i,part in Atlas.parts do
-		for j in Atlas.forms do
-			local key = "Set"..i.."_"..j
-			if s.book:GetAttribute(key) then continue end
-			local complete = false
-			for k in part[3] do
-				if not Atlas.allowed(i,k,j) then continue end
-				complete = true
-				if not s.book:GetAttribute(Atlas.token(i,k,j)) then complete=false break end
-			end
-			if complete then
-				s.book:SetAttribute(key,true)
-				count += 1
-			end
-		end
-	end
-	s.claims += count
-	s.book:SetAttribute("Claims",s.claims)
-	tell(s, count > 0 and ("Cash bonus +" .. (count*2) .. "%") or "Finish a set to claim its bonus")
-end
-
 local function addOwned(s, unit)
 	table.insert(s.owned,unit)
 	local node = Instance.new("Configuration")
@@ -207,8 +235,8 @@ end
 local function announce(s,unit)
 	local form = Atlas.forms[unit.form]
 	local name = form[1].." "..Atlas.key(unit.family,unit.id)
-	-- Mythical and rarer rolls, Stand-exclusive evolutions and fusions are announced to the whole server.
-	local loud = {Mythical=true, Divine=true, Transcendent=true, Exclusive=true, Fusion=true}
+	-- Announce the rarest rolls.
+	local loud = {Mythical=true, Divine=true, Transcendent=true}
 	if loud[form.tier] then
 		local star = form.tier == "Transcendent" and "★★★ " or form.tier == "Divine" and "★★ " or "★ "
 		remote:FireAllClients(star..s.owner.DisplayName.." summoned "..name.." ["..form.tier.."]!", unit.form)
@@ -217,40 +245,10 @@ local function announce(s,unit)
 	end
 end
 
-local function evolve(s, request)
-	local forge = workspace.Map.Plaza:FindFirstChild("FusionHouse")
-	local core = forge and forge:FindFirstChild("Core")
-	local character = s.owner.Character
-	local root = character and character:FindFirstChild("HumanoidRootPart")
-	local hum = character and character:FindFirstChildOfClass("Humanoid")
-	if not core or not root or not hum or hum.Health<=0 or (root.Position-core.Position).Magnitude > 14 then
-		tell(s,"Visit Mutation Fusion in the plaza")
-		return
-	end
-	if type(request) ~= "table" then return end
-	local family,id,index = request[1],request[2],request[3]
-	if type(family)~="number" or type(id)~="number" or type(index)~="number" then return end
-	if not Atlas.parts[family] or not Atlas.parts[family][3][id] or not Atlas.forms[index] then return end
-	for _,slot in s.slots do
-		if not slot.bought then tell(s,"Unlock all 10 slots to evolve") return end
-	end
-	if not Atlas.canEvolve(s.book,family,id,index) then tell(s,"Check the recipe in the Index") return end
-	if not spend(s, Atlas.forms[index].cost) then return end
-	local unit = {family=family,id=id,form=index}
-	s.book:SetAttribute(Atlas.token(family,id,index),true)
-	addOwned(s,unit)
-	announce(s,unit)
-end
-
 local function activate(s, action, index)
 	local a = s.station
 	local t = now()
-	local actionName = action
-	if actionName == "Evolve" then
-		evolve(s,index)
-	elseif actionName == "Claim" then
-		claim(s)
-	elseif actionName == "EquipUnit" then
+	if action == "EquipUnit" then
 		local unit = typeof(index) == "number" and s.owned[index]
 		if not unit then return end
 		if unit.slotIndex and unit.slotIndex > 0 then
@@ -277,24 +275,17 @@ local function activate(s, action, index)
 		end
 		setUnit(s, targetSlot, unit, t)
 		tell(s, "Equipped " .. Atlas.parts[unit.family][3][unit.id][1] .. " on Slot " .. targetSlot.index)
-	elseif action == "Roll" or action == "Recover" or action == "Purchase" then
-		if s.held or t < s.ready then return end
-		if action == "Roll" then
-			s.previous = s.offer
-			offer(s)
-		elseif action == "Recover" then
-			if not s.previous or not spend(s,24) then return end
-			offer(s,s.previous)
-			s.previous = nil
-			s.auto = false
-		else
-			if not spend(s,Atlas.price,"Arrow") then return end
-			s.held = s.offer
-			s.owner:SetAttribute("ArrowForm",s.held.form)
-			s.owner:SetAttribute("ArrowFamily",s.held.family)
-			a:SetAttribute("Held",true)
-			tell(s,"Bring your arrow to a numbered slot behind the box")
-		end
+	elseif action == "Roll" or action == "Purchase" then
+		if s.held or t < s.ready or s.tier > s.level then return end
+		local tier = Atlas.parts[s.tier]
+		if not spend(s,tier.roll,"Arrow") then return end
+		local id = rng:NextInteger(1,#tier[3])
+		local form = Atlas.mutation.roll(rng)
+		s.held = {family=s.tier, id=id, form=form}
+		s.owner:SetAttribute("ArrowForm",form)
+		s.owner:SetAttribute("ArrowFamily",s.tier)
+		a:SetAttribute("Held",true)
+		tell(s, Atlas.forms[form][1].." "..tier[3][id][1].." • Bring to a slot")
 	elseif action == "Slot" then
 		local slot = s.slots[index]
 		if not slot.bought then
@@ -304,7 +295,6 @@ local function activate(s, action, index)
 			tell(s, s.held and "Slot ready • use it again to awaken" or "Slot ready • buy a conveyor arrow")
 		elseif s.held then
 			local unit = s.held
-			unit.id = rng:NextInteger(1, #Atlas.parts[unit.family][3])
 			s.held = nil
 			s.owner:SetAttribute("ArrowFamily",nil)
 			s.owner:SetAttribute("ArrowForm",nil)
@@ -320,25 +310,25 @@ local function activate(s, action, index)
 	elseif action == "Collect" or action == "Sell" or action == "Enhance" then
 		Crates.use(s, action, tell)
 	elseif action == "Upgrade" then
-		if s.level < 20 and spend(s,s.level*1000) then
+		local tier = Atlas.parts[s.level+1]
+		if not s.held and tier and spend(s,tier.unlock) then
 			s.level += 1
-			tell(s,"Rare+ Stand weight +" .. (s.level-1)*10 .. "%")
+			s.tier = s.level
+			offer(s)
+			tell(s, tier[1].." unlocked • $"..tier.roll.." per roll")
 		end
 	elseif action == "Double" or action == "Quad" then
-		if t < s.untilTime then tell(s,"Luck active for "..math.ceil(s.untilTime-t).."s") return end
-		if not spend(s,action=="Double" and 199 or 399) then return end
-		s.boost = action=="Double" and 2 or 4
-		s.untilTime = t+120
-		tell(s,s.boost.."× Rare+ Stand luck for the next 2 minutes")
+		if s.held then return end
+		s.tier = (s.tier-1+(action=="Double" and -1 or 1))%s.level+1
+		offer(s)
 	elseif action == "Settings" then
-		s.auto = not s.auto
-		tell(s,s.auto and "Auto roll • skips Normal every 4s" or "Manual roll")
+		remote:FireClient(s.owner, "OpenLab")
 	elseif action == "Equip" then
 		equip(s)
 	elseif action == "Skip" then
 		local gain = 0
 		for _,slot in s.slots do
-			if slot.unit and slot.nextBox-t <= 4 then gain += value(s,slot.unit)*Atlas.period end
+			if slot.unit and slot.nextBox-t <= 4 then gain += math.round(value(s,slot.unit)*Atlas.period) end
 		end
 		if gain <= 199 then tell(s,"Wait for more than $199 of gems in transit") return end
 		if spend(s,199) then
@@ -364,26 +354,13 @@ function Farm.attach(player, plot)
 	ownedFolder.Name = "OwnedStands"
 	ownedFolder.Parent = player
 	local s = {owner=player, cash=player.leaderstats.Cash, book=book, ownedFolder=ownedFolder, station=a, slots={}, owned={},
-		bank=0, claims=0, level=1, auto=false, boost=1, untilTime=0, lastLuckSec=0, last=0, connections={}}
+		bank=0, level=1, tier=1, last=0, connections={}}
 	sessions[player] = s
 	Crates.attach(s)
 	s.cash.Value = Atlas.starter
 	for i=1,10 do
 		local pad = plot.StandPads["StandPad"..i]
 		s.slots[i] = {pad=pad, index=i}
-	end
-	if preview then
-		for family, group in Atlas.parts do
-			for id in group[3] do
-				book:SetAttribute(Atlas.token(family, id, 1), true)
-				addOwned(s, {family=family, id=id, form=1})
-			end
-		end
-		-- One running slot makes the full production cycle visible on spawn.
-		local first = s.slots[1]
-		first.bought = true
-		first.pad:SetAttribute("Bought",true)
-		setUnit(s, first, s.owned[1], now())
 	end
 	for _,pr in plot:GetDescendants() do
 		if not pr:IsA("ProximityPrompt") then continue end
@@ -402,20 +379,10 @@ function Farm.attach(player, plot)
 			if sessions[player] ~= s then break end
 			local t = now()
 			local dirty = not s.held and not a.Offer.Purchase.Enabled and t >= s.ready
-			if s.auto and not s.held and s.offer.form==1 and t >= s.ready+4 then
-				s.previous = s.offer
-				offer(s)
-				dirty = true
-			end
-			local luckSec = s.untilTime > t and math.ceil(s.untilTime - t) or 0
-			if luckSec ~= s.lastLuckSec then
-				s.lastLuckSec = luckSec
-				dirty = true
-			end
 			for _,slot in s.slots do
 				if slot.unit and not slot.pad.StandAnchor.Label.Enabled and t >= slot.nextBox - Atlas.period then dirty = true end
 				if slot.unit and t >= slot.nextBox then
-					s.bank += value(s,slot.unit)*Atlas.period
+					s.bank += math.round(value(s,slot.unit)*Atlas.period)
 					slot.nextBox += Atlas.period
 					dirty = true
 				end
@@ -428,7 +395,7 @@ end
 function Farm.use(player, action, index, from)
 	local s = sessions[player]
 	if not s or now()-s.last < .32 then return end
-	if action ~= "Evolve" and action ~= "Claim" and action ~= "EquipUnit" then
+	if action ~= "EquipUnit" then
 		local target = if action == "Slot" and s.slots[index] then s.slots[index].pad.StandAnchor else s.station:FindFirstChild(({Purchase="Offer",Collect="Bank"})[action] or action)
 		local prompt = target and target:FindFirstChild(action)
 		local character = player.Character
@@ -455,7 +422,7 @@ function Farm.detach(player)
 		label.Line1.TextColor3 = Color3.new(1,1,1)
 		label.Line2.TextColor3 = Color3.fromHex("FFCA52")
 	end
-	s.bank, s.level, s.previous, s.auto, s.held, s.untilTime, s.boost, s.lastLuckSec = 0,1,nil,false,nil,0,1,0
+	s.bank, s.level, s.tier, s.held = 0,1,1,nil
 	if s.ownedFolder then s.ownedFolder:Destroy() end
 	if s.book then s.book:Destroy() end
 	update(s)
@@ -467,7 +434,7 @@ function Farm.detach(player)
 end
 
 remote.OnServerEvent:Connect(function(player, action, index)
-	if action == "Evolve" or action == "Claim" or action == "EquipUnit" then Farm.use(player, action, index) end
+	if action == "EquipUnit" and typeof(index) == "number" and index % 1 == 0 then Farm.use(player, action, index) end
 end)
 Players.PlayerRemoving:Connect(Farm.detach)
 return Farm

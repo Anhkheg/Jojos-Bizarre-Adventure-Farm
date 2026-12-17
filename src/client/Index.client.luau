@@ -16,7 +16,318 @@ local family, form = 1, 1
 local favorites = {}
 local run = game:GetService("RunService")
 local inspect = root.Inspect
-local fusionMode = false
+-- Extend templates only where the roster exceeds the original Index capacity.
+local function template(parent,prefix,i,source)
+	local item = parent:FindFirstChild(prefix..i)
+	if not item then
+		item = parent[prefix..source]:Clone()
+		item.Name = prefix..i
+		item.Parent = parent
+	end
+	return item
+end
+for i,group in Atlas.parts do
+	local q = template(panel.Families,"Family",i,6)
+	q.Visible = true
+	q.Position = UDim2.fromOffset(6,6+(i-1)*65)
+	q:FindFirstChild("Name").Text = group[1]
+	local color = hex(group[2])
+	q.Paint.Color = ColorSequence.new(color,color:Lerp(hex("251745"),.62))
+end
+panel.Families.CanvasSize = UDim2.fromOffset(0,#Atlas.parts*65+5)
+for k=1,Atlas.maxGroup do template(panel.Grid,"Card",k,12) end
+for _,q in root.Forms:GetChildren() do
+	local j = tonumber(q.Name:match("^Form(%d+)$"))
+	if not j then continue end
+	local m = Atlas.forms[j]
+	if not m then
+		q:Destroy()
+		continue
+	end
+	q.Title.Text = m[1]
+	q.Factor.Text = string.format("%.2f%%  •  ×%.2f",m.chance,m[3])
+	local color = hex(m[2])
+	q.Paint.Color = ColorSequence.new(color,color:Lerp(hex("180A31"),.6))
+end
+root.Items.Title.Text = "Stats"
+root.Claim.Title.Text = "Mutation Lab"
+root.Claim.BackgroundColor3 = hex("047EA4")
+root.Claim.Active = true
+root.Foot.Text = "Inspect any card  •  Choose a tier and mutation"
+root.Bonus.Text = "One mutation per Stand  •  No stacking"
+-- A page inside the existing Index, using its responsive Fit and color system.
+local lab = root:FindFirstChild("Economy") or Instance.new("Frame")
+lab.Name = "Economy"
+lab.Position = inspect.Position
+lab.Size = inspect.Size
+lab.ZIndex = 9
+lab.BackgroundColor3 = hex("160F2C")
+lab.BorderSizePixel = 0
+lab.Visible = false
+lab.Parent = root
+local function round(node, radius, color)
+	local corner = Instance.new("UICorner",node)
+	corner.CornerRadius = UDim.new(0,radius)
+	if color then
+		local stroke = Instance.new("UIStroke",node)
+		stroke.Color = hex(color)
+		stroke.Thickness = 2
+		stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	end
+end
+round(lab,18,"A96BFC")
+local function box(parent,class,name,x,y,w,h,bg)
+	local v = Instance.new(class)
+	v.Name = name
+	v.Position = UDim2.fromOffset(x,y)
+	v.Size = UDim2.fromOffset(w,h)
+	v.BorderSizePixel = 0
+	v.BackgroundTransparency = bg and 0 or 1
+	if bg then v.BackgroundColor3 = hex(bg) end
+	v.Parent = parent
+	return v
+end
+local function label(p,name,x,y,w,h,str,color,size)
+	local v = box(p,"TextLabel",name,x,y,w,h)
+	v.Font = Enum.Font.FredokaOne
+	v.TextColor3 = hex(color or "FAF7FF")
+	v.TextScaled = true
+	v.Text = str
+	local limit = Instance.new("UITextSizeConstraint",v)
+	limit.MaxTextSize = size or 18
+	return v
+end
+local function button(p,name,x,y,w,h,str,cb)
+	local v = box(p,"TextButton",name,x,y,w,h,"642BAC")
+	v.Text = ""
+	round(v,9,"0C081B")
+	label(v,"Title",6,3,w-12,h-6,str,nil,21)
+	v.Activated:Connect(cb)
+	return v
+end
+local function input(p,name,x,y,w,h,value)
+	local v = box(p,"TextBox",name,x,y,w,h,"110B24")
+	round(v,6,"675192")
+	v.Text = tostring(value)
+	v.TextSize = 18
+	v.TextColor3 = hex("83F7F0")
+	v.Font = Enum.Font.FredokaOne
+	v.ClearTextOnFocus = true
+	return v
+end
+local function fmt(n, decimals)
+	local s = string.format("%."..(decimals or 2).."f",n)
+	local whole, tail = s:match("^(%d+)(.*)$")
+	whole = whole:reverse():gsub("(%d%d%d)","%1,"):reverse():gsub("^,","")
+	return whole..(tail == ".00" and "" or tail)
+end
+local function money(value) return "$"..fmt(value) end
+local function pct(p)
+	if p < 1 and p >= .99995 then return ">99.99%" end
+	return string.format("%.2f%%",100*p)
+end
+local function number(boxInput,previous,low,high)
+	local n = tonumber(boxInput.Text)
+	if not n or n%1 ~= 0 or n<low or n>high then n = previous end
+	boxInput.Text = tostring(n)
+	return n
+end
+local mutation = Atlas.mutation
+local forms, tiers = Atlas.forms, Atlas.parts
+local maxRate = Atlas.rate(#tiers,#forms)
+local titleBand = box(lab,"Frame","Ribbon",12,11,920,51,"60279C")
+round(titleBand,12)
+local gradient = Instance.new("UIGradient",titleBand)
+titleBand.BackgroundColor3 = Color3.new(1,1,1)
+gradient.Color = ColorSequence.new(hex("963DE9"),hex("381659"))
+label(titleBand,"Title",14,4,230,42,"MUTATION LAB",nil,30)
+label(titleBand,"Stats",252,8,592,35,string.format("%d Stands   /   %d variants     •     %.4f× average     •     +%.2f%%",Atlas.count,Atlas.variants,mutation.mean,(mutation.mean-1)*100),"FFE49B",21)
+local tabs = {}
+local pages = {"Odds","Tiers","Income / s","Roll spend","Simulate","Farm","Checks"}
+local body = box(lab,"Frame","Data",12,117,920,446)
+local page = 1
+local draws, sampleSize, results = 1000, 0, {}
+local forecast = {}
+local simRng = Random.new()
+local modelCount = 0
+for _,tier in tiers do
+	for _,row in tier[3] do
+		local model = bank:FindFirstChild(row[1])
+		if model and model:FindFirstChild("Stand") and model.Stand:FindFirstChildWhichIsA("BasePart",true) then modelCount+=1 end
+	end
+end
+local function readFarm()
+	for i in tiers do forecast[i] = table.create(#forms,0) end
+	local inventory = player:FindFirstChild("OwnedStands")
+	if inventory then
+		for _,node in inventory:GetChildren() do
+			if (node:GetAttribute("Slot") or 0)>0 then
+				forecast[node:GetAttribute("Family")][node:GetAttribute("Form")] += 1
+			end
+		end
+	end
+end
+readFarm()
+local function total()
+	local sum = 0
+	for i,group in forecast do
+		for j,n in group do sum += math.round(Atlas.rate(i,j)*100)*n end
+	end
+	return sum/100
+end
+local function row(y,h,i)
+	local frame = box(body,"Frame","Row"..i,0,y,920,h,i%2==0 and "2F204E" or "24193D")
+	round(frame,7)
+	return frame
+end
+local function cell(r,x,width,value,tint)
+	return label(r,"Cell"..x,x+4,2,width-8,r.Size.Y.Offset-4,tostring(value),tint,17)
+end
+local function line(r,widths,values,color)
+	local x = 0
+	for k,w in widths do
+		cell(r,x,w,values[k],k==1 and color or nil)
+		x+=w
+	end
+end
+local function message(str)
+	return label(body,"Summary",2,0,916,38,str,"97F6E6",20)
+end
+local function footer(str)
+	return label(body,"Note",2,414,916,30,str,"D7C8FF",17)
+end
+local function display(id)
+	page = id
+	for i,q in tabs do q.BackgroundColor3 = hex(i==id and "008B9E" or "54278A") end
+	body:ClearAllChildren()
+	if id==7 then
+		local checks = Atlas.validate()
+		table.insert(checks,{"Stand models in game",modelCount==Atlas.count,modelCount.." / "..Atlas.count.." models with a Stand rig"})
+		local passed = 0
+		for _,c in checks do if c[2] then passed += 1 end end
+		message(string.format("%d / %d checks passed   •   derived live from the shared configuration",passed,#checks))
+		local widths = {80,330,510}
+		for i,c in checks do
+			local r = row(41+(i-1)*26,24,i)
+			line(r,widths,{c[2] and "PASS" or "FAIL",c[1],c[3]},c[2] and "7CFF9B" or "FF5C7A")
+		end
+		return
+	end
+	if id==2 then
+		local level = player:GetAttribute("UnlockedTier") or 1
+		message("Tier progression   •   Unlock at the conveyor, then select a tier before rolling")
+		local widths = {185,90,120,180,150,195}
+		line(row(43,34,0),widths,{"Tier","Stands","Base / s","Unlock","Per roll","Status"})
+		for i,g in tiers do
+			local status = i==(player:GetAttribute("RollTier") or 1) and "Selected" or i<=level and "Unlocked" or i==level+1 and "Next" or "Locked"
+			line(row(82+(i-1)*47,43,i),widths,{i.."   "..g[1],#g[3],money(g.base),money(g.unlock),money(g.roll),status},g[2])
+		end
+		local ok = modelCount==Atlas.count
+		footer(string.format("%d/%d models   •   %d tiers   •   %s total weight   •   %s",modelCount,Atlas.count,#tiers,fmt(mutation.total),ok and "Roster, prices & odds valid" or "Missing models"))
+		return
+	end
+	local matrix = id==3 or id==4 or id==6
+	local widths = id==1 and {165,85,135,130,130,130,145} or {165,124,135,146,160,190}
+	local farmSum
+	if id==1 then
+		message(string.format("%s Normal   •   %s mutated   •   %s tickets   •   %s max / s",pct(forms[1].p),pct(1-forms[1].p),fmt(mutation.total),money(maxRate)))
+		line(row(41,29,0),widths,{"Mutation","Rank","Weight","P / roll","Income","Avg rolls","Odds"})
+		footer("Rank increases with rarity and payout. All tiers use one distribution totaling "..pct(forms[#forms].upper/mutation.total)..".")
+	elseif id==5 then
+		label(body,"Prompt",0,0,95,36,"Rolls")
+		local entry = input(body,"RollCount",98,2,128,32,draws)
+		local function commit() draws = number(entry,draws,1,1000000) end
+		entry.FocusLost:Connect(function() commit() end)
+		button(body,"Calculate",240,1,140,34,"Calculate",function()
+			commit()
+			display(5)
+		end)
+		local runButton
+		runButton = button(body,"Run",392,1,155,34,"Simulate",function()
+			if not runButton.Active then return end
+			commit()
+			runButton.Active = false
+			local n,counts = draws,table.create(#forms,0)
+			for i=1,n do
+				counts[mutation.roll(simRng)] += 1
+				if i%10000==0 then
+					runButton.Title.Text = math.floor(i/n*100).."%"
+					task.wait()
+					if not runButton.Parent or not lab.Visible then return end
+				end
+			end
+			results,sampleSize,draws = counts,n,n
+			display(5)
+		end)
+		label(body,"Limit",557,0,360,36,"1 to 1,000,000   •   No cash spent","96FAE4")
+		line(row(41,29,0),widths,{"Mutation","P / roll","At least 1","Expected hits","Simulated hits","Simulated %"})
+		local fit = "Run a sample to compare"
+		if sampleSize > 0 then
+			local chi, df = mutation.chiSquare(results,sampleSize)
+			-- 18.307 is the chi-square 95th percentile at 10 degrees of freedom (reliable once n·p ≥ 5, n ≥ 50,000).
+			fit = string.format("Sample %s  •  χ² = %.2f (%d df, %s 18.31)",fmt(sampleSize),chi,df,chi<=18.307 and "fits, ≤" or "above")
+		end
+		footer("Chance & expected hits: "..fmt(draws).." rolls   •   "..fit)
+	else
+		if id==6 then
+			farmSum = label(body,"Forecast",0,0,386,36,"Plan: "..money(total()).."/s","8BFEE0",22)
+			button(body,"Load",396,1,172,34,"Load active",function() readFarm() display(6) end)
+			button(body,"Reset",579,1,113,34,"Clear",function()
+				for i in tiers do forecast[i]=table.create(#forms,0) end
+				display(6)
+			end)
+			label(body,"Active",697,1,223,34,"Live: "..money(player:GetAttribute("FarmIncome") or 0).."/s","FFCF61")
+			footer("Enter a quantity from 0 to 999 per combination. Planning does not change your equipped Stands.")
+		else
+			message(id==3 and "Income per active Stand   •   Base income × one mutation multiplier" or "Average roll spend to see a mutation   •   Roll price ÷ probability")
+			footer(id==3 and "Use Farm to sum any combination of active Stands." or "Unlock costs excluded. An average is not a guaranteed drop.")
+		end
+		local head = row(41,29,0)
+		cell(head,0,150,"Mutation")
+		for i,g in tiers do cell(head,150+(i-1)*110,110,g[1],g[2]) end
+	end
+	for j,m in forms do
+		local r = row(73+(j-1)*31,29,j)
+		local tint = hex(m[2]):Lerp(Color3.new(1,1,1),.39):ToHex()
+		if matrix then
+			cell(r,0,150,m[1],tint)
+			for i,g in tiers do
+				local x = 150+(i-1)*110
+				if id==6 then
+					local field = input(r,"Count"..i,x+8,3,94,23,forecast[i][j])
+					field.FocusLost:Connect(function()
+						forecast[i][j] = number(field,forecast[i][j],0,999)
+						farmSum.Text = "Plan: "..money(total()).."/s"
+					end)
+				else
+					cell(r,x,110,money(id==3 and Atlas.rate(i,j) or mutation.expectedSpend(j,g.roll)))
+				end
+			end
+		elseif id==1 then
+			line(r,widths,{m[1],m.rank,fmt(m.weight),pct(m.p),string.format("%.2f×",m[3]),fmt(m.expected),"1 in "..fmt(m.expected)},tint)
+			-- Linear distribution bar under the probability column (minimum 2 px so every outcome shows).
+			box(r,"Share",389,25,math.max(2,math.round(122*m.p)),3,m[2])
+		else
+			line(r,widths,{m[1],pct(m.p),pct(mutation.atLeastOne(j,draws)),fmt(m.p*draws),results[j] and fmt(results[j]) or "—",results[j] and string.format("%.4f%%",100*results[j]/sampleSize) or "—"},tint)
+		end
+	end
+end
+for i,name in pages do
+	tabs[i] = button(lab,"Tab"..i,13+(i-1)*132,70,126,40,name,function() display(i) end)
+end
+local function showLab(open)
+	lab.Visible = open
+	for _,v in {panel,root.Forms,root.Items,root.Gear,root.Foot,root.Bonus,root.Claim} do v.Visible = not open end
+	if open then display(page) else body:ClearAllChildren() end
+end
+button(titleBand,"Back",847,6,67,39,"Back",function() showLab(false) end)
+player:GetAttributeChangedSignal("FarmIncome"):Connect(function()
+	if lab.Visible and page==6 and body:FindFirstChild("Active") then
+		body:FindFirstChild("Active").Text = "Live: "..money(player:GetAttribute("FarmIncome") or 0).."/s"
+	end
+end)
+
+
 local selected, spinning, angle = nil,true,0
 local motions = {}
 local inspectMotion
@@ -78,7 +389,7 @@ end
 
 local last=0
 run.PreRender:Connect(function()
-	if not shade.Visible then return end
+	if not shade.Visible or lab.Visible then return end
 	local t=os.clock()
 	local dt=t-last
 	if dt<1/30 then return end
@@ -103,52 +414,22 @@ end
 
 local function showPreview(id)
 	local group,mut=Atlas.parts[family],Atlas.forms[form]
-	if not Atlas.allowed(family,id,form) then return end
 	local row=group[3][id]
 	local found=book:GetAttribute(Atlas.token(family,id,form))
 	selected=id
 	inspect.Visible=true
 	inspect.Stand.Text=row[1]
 	inspect.User.Text="User  •  "..row[2]
-	inspect.Family.Text=group[1].."  •  "..mut.tier
+	inspect.Family.Text=group[1].."  •  ".."Rank "..mut.rank
 	inspect.Family.TextColor3=hex(group[2])
 	inspect.Form.Text=mut[1].."   ×"..mut[3].." cash"
 	inspect.Form.TextColor3=hex(mut[2])
 	inspect.Portrait.Edge.Color=hex(mut[2])
 	inspect.Portrait.BackgroundColor3=hex("110D23"):Lerp(hex(mut[2]),.17)
-	local slotsBought = 0
-	local plotIdx = player:GetAttribute("PlotIndex")
-	local plotModel = plotIdx and workspace:FindFirstChild("Plots") and workspace.Plots:FindFirstChild("Plot" .. tostring(plotIdx))
-	local padsFolder = plotModel and plotModel:FindFirstChild("StandPads")
-	if padsFolder then
-		for _, pad in padsFolder:GetChildren() do
-			if pad:GetAttribute("Bought") then slotsBought += 1 end
-		end
-	end
-	local how
-	if mut.recipe then
-		local r1, r2 = Atlas.forms[mut.recipe[1]], Atlas.forms[mut.recipe[2]]
-		local ok1 = book:GetAttribute(Atlas.token(family, id, mut.recipe[1])) == true
-		local ok2 = book:GetAttribute(Atlas.token(family, id, mut.recipe[2])) == true
-		how = string.format("Fusion House  •  Slots %d/10\nRecipe: %s (%s) + %s (%s)",
-			slotsBought, r1[1], ok1 and "Have" or "Need", r2[1], ok2 and "Have" or "Need")
-	elseif mut.cost then
-		local foundMut = 0
-		for j = 2, #Atlas.formWeights do
-			if book:GetAttribute(Atlas.token(family, id, j)) then foundMut += 1 end
-		end
-		how = string.format("Fusion House  •  Slots %d/10\nExclusive unlock: %d/3 mutations found", slotsBought, foundMut)
-	else
-		how = string.format("%.6g%% per roll  •  1 in %s", mut.chance, string.format("%d", math.floor(100/mut.chance+.5)):reverse():gsub("(%d%d%d)","%1,"):reverse():gsub("^,",""))
-	end
+	local how = string.format("%.2f%% per roll  •  1 in %s  •  %s per roll",mut.chance,fmt(mut.expected),money(group.roll))
 	inspect.Description.Text=row[3].."\n\n"..mut.description.."\n"..how
-	inspect.Count.Text=string.format("%s   •   $%.2f/s",found and "Collected" or "Undiscovered",Atlas.rate(family,form,book:GetAttribute("Claims")))
-	inspect.Evolve.Visible=mut.cost~=nil and not found
-	if inspect.Evolve.Visible then
-		local ready=Atlas.canEvolve(book,family,id,form)
-		inspect.Evolve.Title.Text=(ready and "Evolve" or "Missing ingredients").."  •  $"..mut.cost
-		inspect.Evolve.BackgroundColor3=hex(ready and "AF2163" or "564870")
-	end
+	inspect.Count.Text=string.format("%s   •   $%.2f/s",found and "Collected" or "Undiscovered",Atlas.rate(family,form))
+	inspect.Evolve.Visible=false
 	portrait(inspect.Portrait,id,true,true)
 end
 local function showGear(i)
@@ -170,10 +451,7 @@ local function step(dir)
 	if gearId then showGear((gearId-1+dir)%#gear+1) return end
 	if not selected then return end
 	local n=#Atlas.parts[family][3]
-	for k=1,n do
-		local id=(selected-1+dir*k)%n+1
-		if Atlas.allowed(family,id,form) then showPreview(id) return end
-	end
+	showPreview((selected-1+dir)%n+1)
 end
 inspect.Next.Activated:Connect(function() step(1) end)
 inspect.Previous.Activated:Connect(function() step(-1) end)
@@ -182,22 +460,9 @@ inspect.Spin.Activated:Connect(function()
 	spinning=not spinning
 	inspect.Spin.Title.Text=spinning and "Pause turntable" or "Resume turntable"
 end)
-inspect.Evolve.Activated:Connect(function()
-	if selected and Atlas.canEvolve(book,family,selected,form) then
-		remote:FireServer("Evolve",{family,selected,form})
-	end
-end)
-
-local function available(i,j)
-	for id in Atlas.parts[i][3] do
-		if Atlas.allowed(i,id,j) then return true end
-	end
-	return false
-end
-
 local function draw()
 	if not shade.Visible then return end
-	local count,total,ready=0,0,false
+	local count,total=0,0
 	local discoveries=book:GetAttributes()
 	local group,mut=Atlas.parts[family],Atlas.forms[form]
 	for i,tier in Atlas.parts do
@@ -208,13 +473,11 @@ local function draw()
 		for j in Atlas.forms do
 			local n,found=0,0
 			for k in tier[3] do
-				if not Atlas.allowed(i,k,j) then continue end
 				n+=1
 				if discoveries[Atlas.token(i,k,j)] then found+=1 end
 			end
 			total+=n
 			count+=found
-			if n>0 and found==n and not discoveries["Set"..i.."_"..j] then ready=true end
 			if j==form then
 				q.Count.Text=n==0 and "—" or found.."/"..n
 				q.Track.Fill.Size=UDim2.fromScale(found/math.max(1,n),1)
@@ -225,7 +488,7 @@ local function draw()
 	local pos=6
 	for j,m in Atlas.forms do
 		local button=root.Forms["Form"..j]
-		button.Visible=(not fusionMode or m.cost~=nil) and available(family,j)
+		button.Visible=true
 		if button.Visible then
 			button.Position=UDim2.fromOffset(6,pos)
 			button.Edge.Color=hex(j==form and "FFFFFF" or "0B0917")
@@ -235,13 +498,11 @@ local function draw()
 	end
 	root.Forms.CanvasSize=UDim2.fromOffset(0,pos+3)
 	panel.Summary.GroupTitle.Text='<font color="#'..group[2]..'">'..group[1]..'</font>  •  <font color="#'..(form>1 and mut[2] or "F8F8F2")..'">'..mut[1]..'</font>'
-	root.Items.Title.Text=fusionMode and "All forms" or "Fusions"
-	root.Foot.Text=fusionMode and "Fusion House  •  Unlock 10 slots  •  Keep both originals" or "Inspect any card  •  Complete sets for +2% cash"
 	local order=0
-	for k=1,12 do
+	for k=1,Atlas.maxGroup do
 		local card=panel.Grid["Card"..k]
 		local row=group[3][k]
-		card.Visible=row~=nil and Atlas.allowed(family,k,form)
+		card.Visible=row~=nil
 		if not card.Visible then clear(card.Portrait) continue end
 		card.Position=UDim2.fromOffset(7+171*(order%3),5+232*math.floor(order/3))
 		order+=1
@@ -249,9 +510,9 @@ local function draw()
 		local open=discoveries[token]==true
 		card.Lock.Visible=not open
 		local dt=card.Details
-		dt.Visible=open
+		dt.Visible=true
 		dt.Stand.Text=row[1]
-		dt.User.Text=string.format("$%.2f/s",Atlas.rate(family,form,discoveries.Claims)):gsub("%.00/","/")
+		dt.User.Text=string.format("$%.2f/s",Atlas.rate(family,form)):gsub("%.00/","/")
 		dt.Form.Text=mut[1]
 		dt.Family.Text=group[1]
 		dt.Favorite.Star.TextColor3=hex(favorites[token] and "FFCA42" or "B6A8AB")
@@ -259,17 +520,11 @@ local function draw()
 	end
 	panel.Grid.CanvasSize=UDim2.fromOffset(0,232*math.ceil(order/3)+6)
 	panel.Header.Percent.Text=math.floor(100*count/total).."% Completed ("..count.."/"..total..")"
-	root.Bonus.Text=string.format("Current bonus  ×%.2f",1+.02*(discoveries.Claims or 0))
-	root.Claim.Active=ready
-	root.Claim.BackgroundColor3=hex(ready and "00BDE4" or "524E65")
 	if selected then showPreview(selected) end
 end
 
 local function chooseTier(i)
 	family=i
-	if not available(i,form) or (fusionMode and not Atlas.forms[form].cost) then
-		form=fusionMode and #Atlas.forms-9 or 1
-	end
 	panel.Grid.CanvasPosition=Vector2.zero
 	draw()
 end
@@ -281,7 +536,7 @@ for j in Atlas.forms do
 		draw()
 	end)
 end
-for id=1,12 do
+for id=1,Atlas.maxGroup do
 	local q=panel.Grid["Card"..id]
 	q.Hit.Activated:Connect(function() showPreview(id) end)
 	q.Details.Favorite.Activated:Connect(function()
@@ -290,31 +545,26 @@ for id=1,12 do
 		q.Details.Favorite.Star.TextColor3=hex(favorites[token] and "FFCA42" or "B6A8AB")
 	end)
 end
-root.Claim.Activated:Connect(function()
-	if root.Claim.Active then remote:FireServer("Claim") end
-end)
+root.Claim.Activated:Connect(function() showLab(true) end)
+root.Items.Activated:Connect(function() showLab(true) end)
 local queued=false
 book.AttributeChanged:Connect(function()
 	if queued or not shade.Visible then return end
 	queued=true
 	task.defer(function() queued=false draw() end)
 end)
-local function openIndex(fusing)
+local function openIndex(stats)
 	closePreview()
 	for _,name in {"InventoryPanel","ShopPanel","StorePanel"} do hud[name].Visible=false end
 	hud.Enabled=false
 	index.Notice.Visible=false
 	shade.Visible=true
-	fusionMode=fusing
-	form=fusing and #Atlas.forms-9 or 1
+	showLab(false)
+	form=1
 	root.Forms.CanvasPosition=Vector2.zero
 	chooseTier(family)
-	if fusionMode then
-		local targetY = math.max(0, (root.Forms["Form"..form].Position.Y.Offset - 6) * root.Fit.Scale)
-		root.Forms.CanvasPosition = Vector2.new(0, targetY)
-	end
+	if stats then showLab(true) end
 end
-root.Items.Activated:Connect(function() openIndex(not fusionMode) end)
 hud.LeftMenu.IndexButton.Activated:Connect(function() openIndex(false) end)
 game:GetService("ProximityPromptService").PromptTriggered:Connect(function(prompt,who)
 	if prompt.Name=="OpenFusion" and who==player then openIndex(true) end
@@ -323,7 +573,7 @@ panel.Header.Close.Activated:Connect(function()
 	closePreview()
 	shade.Visible=false
 	hud.Enabled=true
-	for i=1,12 do clear(panel.Grid["Card"..i].Portrait) end
+	for i=1,Atlas.maxGroup do clear(panel.Grid["Card"..i].Portrait) end
 end)
 
 local output=Instance.new("AudioDeviceOutput",gui)
@@ -357,6 +607,7 @@ local function chime(indexId)
 end
 local ticket=0
 remote.OnClientEvent:Connect(function(message,announcement)
+	if message=="OpenLab" then openIndex(true) return end
 	ticket+=1
 	local current=ticket
 	index.Notice.Text=message
