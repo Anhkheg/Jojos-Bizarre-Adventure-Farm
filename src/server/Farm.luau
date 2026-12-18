@@ -6,6 +6,7 @@ local Atlas = require(RS.Shared.Atlas)
 local Upgrades = require(RS.Shared.Upgrades)
 local Crates = require(script.Parent.Crates)
 local PlayerData = require(script.Parent.PlayerData)
+local QuestService = require(script.Parent.QuestService)
 do -- Configuration self-check: never rebalance, only report.
 	local checks, failed = Atlas.validate(), 0
 	for _, c in checks do
@@ -318,12 +319,27 @@ local function activate(s, action, index)
 		s.owner:SetAttribute("ArrowFamily",s.tier)
 		a:SetAttribute("Held",true)
 		tell(s, Atlas.forms[form][1].." "..tier[3][id][1].." • Bring to a slot")
+		QuestService.progress(s, "Roll", 1)
+		-- Chapter 1 finale: the Speedwagon Foundation places the Arrow on the first empty slot.
+		if QuestService.autoPlace(s) then
+			local held = s.held
+			task.delay(0.8, function()
+				if sessions[s.owner] ~= s or s.held ~= held then return end
+				for _, slot in s.slots do
+					if slot.bought and not slot.unit then
+						activate(s, "Slot", slot.index)
+						return
+					end
+				end
+			end)
+		end
 	elseif action == "Slot" then
 		local slot = s.slots[index]
 		if not slot.bought then
 			if not spend(s,Atlas.slotCost(index),"Slot") then return end
 			slot.bought = true
 			slot.pad:SetAttribute("Bought",true)
+			QuestService.refresh(s)
 			tell(s, s.held and "Slot ready • use it again to awaken" or "Slot ready • buy a conveyor arrow")
 		elseif s.held then
 			local unit = s.held
@@ -335,18 +351,29 @@ local function activate(s, action, index)
 			s.book:SetAttribute(Atlas.token(unit.family,unit.id,unit.form),true)
 			setUnit(s,slot,unit,t+1.4)
 			offer(s)
+			QuestService.progress(s, "Awaken", 1)
 			task.delay(1.4,function()
 				if sessions[s.owner] == s then announce(s,unit) end
 			end)
 		end
 	elseif action == "Collect" or action == "Sell" or action == "Enhance" then
+		local cashBefore, rawBefore, busyBefore = s.cash.Value, s.raw, s.busy
 		Crates.use(s, action, tell)
+		if action == "Collect" and s.raw > rawBefore then
+			QuestService.progress(s, "Collect", 1)
+		elseif action == "Enhance" and s.busy and not busyBefore then
+			QuestService.progress(s, "Polish", 1)
+		elseif action == "Sell" and s.cash.Value > cashBefore then
+			QuestService.progress(s, "SellCash", s.cash.Value - cashBefore)
+			QuestService.progress(s, "Sell", 1)
+		end
 	elseif action == "Upgrade" then
 		local tier = Atlas.parts[s.level+1]
 		if not s.held and tier and spend(s,tier.unlock) then
 			s.level += 1
 			s.tier = s.level
 			offer(s)
+			QuestService.refresh(s)
 			tell(s, tier[1].." unlocked • $"..tier.roll.." per roll")
 		end
 	elseif action == "Double" or action == "Quad" then
@@ -357,6 +384,7 @@ local function activate(s, action, index)
 		remote:FireClient(s.owner, "OpenLab")
 	elseif action == "Equip" then
 		equip(s)
+		QuestService.progress(s, "EquipBest", 1)
 	elseif action == "Skip" then
 		local gain = 0
 		for _,slot in s.slots do
@@ -535,8 +563,9 @@ function Farm.attach(player, plot)
 		local pad = pads["StandPad"..i]
 		s.slots[i] = {pad=pad, index=i}
 	end
-	if record then
-		restore(s, PlayerData.unpack(record))
+	local saved = record and PlayerData.unpack(record)
+	if saved then
+		restore(s, saved)
 	elseif reason == "unavailable" then
 		task.delay(4, function()
 			if sessions[player] == s then tell(s, "Saving is unavailable right now • progress this session will not be saved") end
@@ -544,6 +573,7 @@ function Farm.attach(player, plot)
 	end
 	grantStudioPreview(s)
 	syncStats(s)
+	QuestService.attach(s, if saved and not saved.fresh then saved.quest else nil, tell)
 	task.spawn(function()
 		while sessions[player] == s do
 			task.wait(PlayerData.AUTOSAVE)
@@ -673,6 +703,7 @@ remote.OnServerEvent:Connect(function(player, action, index)
 		syncStats(s)
 		update(s)
 		tell(s, "UPGRADED " .. track.name .. " Lv. " .. (lvl + 1))
+		QuestService.progress(s, "Upgrade", 1)
 	elseif action == "ClaimReward" and typeof(index) == "number" and index % 1 == 0 then
 		local reward = Upgrades.Rewards[index]
 		if not reward or s.claimedRewards[reward.id] then return end
@@ -684,6 +715,7 @@ remote.OnServerEvent:Connect(function(player, action, index)
 		syncStats(s)
 		update(s)
 		tell(s, "CLAIMED Gift #" .. reward.id .. ": " .. reward.title)
+		QuestService.progress(s, "Gift", 1)
 	elseif action == "ClaimAllRewards" then
 		local claimed = 0
 		local elapsed = now() - s.sessionStart
@@ -697,6 +729,7 @@ remote.OnServerEvent:Connect(function(player, action, index)
 			syncStats(s)
 			update(s)
 			tell(s, string.format("CLAIMED %d Playtime %s!", claimed, claimed == 1 and "Gift" or "Gifts"))
+			QuestService.progress(s, "Gift", claimed)
 		else
 			tell(s, "No playtime gifts ready yet")
 		end
