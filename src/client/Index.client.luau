@@ -370,7 +370,15 @@ end
 
 local function portrait(view,id,open,large,item)
 	clear(view)
-	local template=item or bank[Atlas.key(family,id)].Stand
+	local source = item
+	if not source then
+		local pair = bank:FindFirstChild(Atlas.key(family,id))
+		source = pair and pair:FindFirstChild("Stand")
+	end
+	if not source then
+		return
+	end
+	local template=source
 	local clone=template:Clone()
 	local bounds,size=clone:GetBoundingBox()
 	clone:PivotTo(bounds:Inverse()*clone:GetPivot())
@@ -461,7 +469,7 @@ local function showPreview(id)
 	inspect.Description.Text=row[3].."\n\n"..mut.description.."\n"..how
 	inspect.Count.Text=string.format("%s   •   $%.2f/s",found and "Collected" or "Undiscovered",Atlas.rate(family,form))
 	inspect.Evolve.Visible=false
-	portrait(inspect.Portrait,id,true,true)
+	portrait(inspect.Portrait,id,found == true,true)
 end
 local function showGear(i)
 	closePreview()

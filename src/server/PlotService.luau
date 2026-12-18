@@ -83,7 +83,8 @@ end
 local function claimPlot(player: Player): Model?
 	for i = 1, Config.PLOT_COUNT do
 		local plot = plotsFolder:FindFirstChild("Plot" .. i)
-		if plot and plot:GetAttribute("OwnerUserId") == 0 then
+		local ownerId = plot and plot:GetAttribute("OwnerUserId")
+		if plot and (ownerId == 0 or ownerId == nil) then
 			plot:SetAttribute("OwnerUserId", player.UserId)
 			player:SetAttribute("PlotIndex", i)
 			setOwnerLabel(plot, player.DisplayName .. "'s Plot")

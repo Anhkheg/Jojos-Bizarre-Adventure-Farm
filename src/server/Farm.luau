@@ -1,6 +1,7 @@
 -- The server owns offers, discoveries, production clocks and the unclaimed bank.
 local RS = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
 local Atlas = require(RS.Shared.Atlas)
 local Crates = require(script.Parent.Crates)
 do -- Configuration self-check: never rebalance, only report.
@@ -344,24 +345,73 @@ local function activate(s, action, index)
 	update(s)
 end
 
+local function grantStudioPreview(s)
+	if not RunService:IsStudio() or not Atlas.previewInStudio then
+		return
+	end
+	s.level = #Atlas.parts
+	s.tier = 1
+	for family, tier in Atlas.parts do
+		for id in tier[3] do
+			for form in Atlas.forms do
+				s.book:SetAttribute(Atlas.token(family, id, form), true)
+			end
+			addOwned(s, {family = family, id = id, form = 1})
+		end
+	end
+	s.owner:SetAttribute("UnlockedTier", s.level)
+	s.owner:SetAttribute("RollTier", s.tier)
+end
+
 function Farm.attach(player, plot)
+	local book = player:FindFirstChild("Discoveries")
+	if not book then
+		book = Instance.new("Folder")
+		book.Name = "Discoveries"
+		book.Parent = player
+	end
+	local ownedFolder = player:FindFirstChild("OwnedStands")
+	if not ownedFolder then
+		ownedFolder = Instance.new("Folder")
+		ownedFolder.Name = "OwnedStands"
+		ownedFolder.Parent = player
+	end
 	local a = plot:FindFirstChild("ArrowStation")
-	if not a then return end
-	local book = Instance.new("Folder")
-	book.Name = "Discoveries"
-	book.Parent = player
-	local ownedFolder = Instance.new("Folder")
-	ownedFolder.Name = "OwnedStands"
-	ownedFolder.Parent = player
+	local pads = plot:FindFirstChild("StandPads")
+	local missingPad = pads == nil
+	if pads then
+		for i = 1, 10 do
+			if not pads:FindFirstChild("StandPad" .. i) then
+				missingPad = true
+				break
+			end
+		end
+	end
+	if not a or missingPad then
+		if RunService:IsStudio() and Atlas.previewInStudio then
+			for family, tier in Atlas.parts do
+				for id in tier[3] do
+					for form in Atlas.forms do
+						book:SetAttribute(Atlas.token(family, id, form), true)
+					end
+				end
+			end
+			player:SetAttribute("UnlockedTier", #Atlas.parts)
+			player:SetAttribute("RollTier", 1)
+		end
+		warn("[Farm] " .. plot.Name .. " is claimed, but it has no ArrowStation or a full set of StandPads, so farming did not start.")
+		return
+	end
 	local s = {owner=player, cash=player.leaderstats.Cash, book=book, ownedFolder=ownedFolder, station=a, slots={}, owned={},
 		bank=0, level=1, tier=1, last=0, connections={}}
 	sessions[player] = s
 	Crates.attach(s)
 	s.cash.Value = Atlas.starter
 	for i=1,10 do
-		local pad = plot.StandPads["StandPad"..i]
+		local pad = pads["StandPad"..i]
 		s.slots[i] = {pad=pad, index=i}
 	end
+	grantStudioPreview(s)
 	for _,pr in plot:GetDescendants() do
 		if not pr:IsA("ProximityPrompt") then continue end
 		local pad = pr:FindFirstAncestorWhichIsA("Model")
