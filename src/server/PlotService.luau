@@ -7,6 +7,7 @@ local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Co
 
 local PlotService = {}
 local Farm = require(script.Parent.Farm)
+local ProgressionService = require(script.Parent.ProgressionService)
 
 local plotsFolder: Folder
 local playerPlot: { [Player]: Model } = {}
@@ -30,14 +31,26 @@ local function refreshLeaderboard()
 	if not board then
 		return
 	end
+	-- Global top 5 from the OrderedDataStore when it is available; this server otherwise.
 	local entries = {}
+	local seen = {}
+	for _, row in ProgressionService.globalTop() or {} do
+		table.insert(entries, { name = row.name, cash = row.cash })
+		seen[row.name] = #entries
+	end
 	for _, player in Players:GetPlayers() do
 		local ls = player:FindFirstChild("leaderstats")
 		local cash = ls and ls:FindFirstChild("Cash") :: IntValue?
 		if cash then
-			table.insert(entries, { name = player.DisplayName, cash = cash.Value })
+			local at = seen[player.Name]
+			if at then
+				entries[at].cash = math.max(entries[at].cash, cash.Value)
+			else
+				table.insert(entries, { name = player.DisplayName, cash = cash.Value })
+			end
 		end
 	end
+	board:SetAttribute("Scope", if ProgressionService.globalTop() then "ALL SERVERS" else "THIS SERVER")
 	table.sort(entries, function(a, b)
 		return a.cash > b.cash
 	end)
@@ -191,6 +204,7 @@ end
 
 function PlotService.start(plots: Folder)
 	plotsFolder = plots
+	ProgressionService.onTopChanged = refreshLeaderboard
 
 	for i = 1, Config.PLOT_COUNT do
 		local plot = plotsFolder:FindFirstChild("Plot" .. i)

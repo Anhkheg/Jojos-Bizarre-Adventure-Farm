@@ -7,6 +7,8 @@ local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Atlas = require(game:GetService("ReplicatedStorage").Shared.Atlas)
 local QuestService = require(script.Parent.QuestService)
+local ProgressionService = require(script.Parent.ProgressionService)
+local Progression = require(game:GetService("ReplicatedStorage").Shared.Progression)
 
 local PlayerData = {}
 PlayerData.VERSION = 1
@@ -109,7 +111,7 @@ end
 function PlayerData.pack(s)
 	local owned = {}
 	for _, unit in s.owned do
-		table.insert(owned, {Atlas.sid(unit.family, unit.id), unit.form, unit.slotIndex or 0})
+		table.insert(owned, {Atlas.sid(unit.family, unit.id), unit.form, unit.slotIndex or 0, unit.level or 1, unit.grade or 1, unit.trait or 0})
 	end
 	local slots = {}
 	for i, slot in s.slots do
@@ -126,7 +128,8 @@ function PlayerData.pack(s)
 	end
 	local rate = 0
 	for _, slot in s.slots do
-		if slot.unit then rate += Atlas.rate(slot.unit.family, slot.unit.form) end
+		local u = slot.unit
+		if u then rate += Progression.unitRate(u.family, u.form, u.level, u.grade, u.trait) end
 	end
 	return {
 		cash = s.cash.Value,
@@ -141,6 +144,7 @@ function PlayerData.pack(s)
 		held = s.held and {Atlas.sid(s.held.family, s.held.id), s.held.form} or nil,
 		upgrades = s.upgrades or {},
 		quest = QuestService.pack(s),
+		prog = ProgressionService.pack(s),
 		rate = rate,
 		seen = os.time(),
 	}
@@ -176,6 +180,7 @@ function PlayerData.unpack(record)
 		polished = count(record.polished, 0),
 		upgrades = {},
 		quest = QuestService.unpack(record.quest),
+		prog = record.prog, -- validated by ProgressionService.attach
 		seen = tonumber(record.seen),
 	}
 	if type(record.upgrades) == "table" then
@@ -195,6 +200,9 @@ function PlayerData.unpack(record)
 			local u = type(row) == "table" and unit(row[1], row[2])
 			if u then
 				u.slot = count(row[3], 0)
+				u.level = math.clamp(count(row[4], 1), 1, Progression.MAX_LEVEL)
+				u.grade = math.clamp(count(row[5], 1), 1, #Progression.Grades)
+				u.trait = math.clamp(count(row[6], 0), 0, #Progression.Traits)
 				table.insert(out.owned, u)
 			end
 		end
