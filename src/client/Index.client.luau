@@ -38,7 +38,28 @@ panel.Families.CanvasSize = UDim2.fromOffset(0,#Atlas.parts*65+5)
 -- Keep the header lettering inside the ribbon, before its angled end.
 panel.Header.SFX.Position = UDim2.fromOffset(231,9)
 panel.Header.SFX.Size = UDim2.fromOffset(80,53)
-for k=1,Atlas.maxGroup do template(panel.Grid,"Card",k,12) end
+local ROW_STEP = 232
+local function gridCanvasHeight(count: number, cardHeight: number): number
+	if count <= 0 then
+		return 0
+	end
+	local rows = math.ceil(count / 3)
+	-- Use the real card height, not ROW_STEP: step is spacing, height is 223.
+	return 5 + ROW_STEP * (rows - 1) + cardHeight + 12
+end
+for k=1,Atlas.maxGroup do
+	local card = template(panel.Grid,"Card",k,12)
+	-- Clones start Visible; hide extras until draw() places the active roster.
+	if k > 12 then
+		card.Visible = false
+		card.Position = UDim2.fromOffset(7,5)
+	end
+end
+-- Place file still ships a 3-row canvas (690) while cards 10–12 sit on row 4.
+local cardHeight = panel.Grid.Card1.Size.Y.Offset
+panel.Grid.CanvasSize = UDim2.fromOffset(0, gridCanvasHeight(12, cardHeight))
+panel.Grid.AutomaticCanvasSize = Enum.AutomaticSize.Y
+root.Forms.AutomaticCanvasSize = Enum.AutomaticSize.Y
 -- Use the clear band between the name and income. Keep the discovery
 -- badge visible without masking the middle of the Stand.
 for k=1,Atlas.maxGroup do
@@ -548,7 +569,7 @@ local function draw()
 			clear(card.Portrait)
 			continue
 		end
-		card.Position=UDim2.fromOffset(7+171*(order%3),5+232*math.floor(order/3))
+		card.Position=UDim2.fromOffset(7+171*(order%3),5+ROW_STEP*math.floor(order/3))
 		order+=1
 		local token=Atlas.token(family,k,form)
 		local open=discoveries[token]==true
@@ -562,7 +583,7 @@ local function draw()
 		dt.Favorite.Star.TextColor3=hex(favorites[token] and "FFCA42" or "B6A8AB")
 		portrait(card.Portrait,k,open,false)
 	end
-	panel.Grid.CanvasSize=UDim2.fromOffset(0,232*math.ceil(order/3)+6)
+	panel.Grid.CanvasSize=UDim2.fromOffset(0,gridCanvasHeight(order,panel.Grid.Card1.Size.Y.Offset))
 	panel.Header.Percent.Text=math.floor(100*count/total).."% Completed ("..count.."/"..total..")"
 	if selected then showPreview(selected) end
 end
