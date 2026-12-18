@@ -6,6 +6,7 @@ local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Atlas = require(game:GetService("ReplicatedStorage").Shared.Atlas)
+local QuestService = require(script.Parent.QuestService)
 
 local PlayerData = {}
 PlayerData.VERSION = 1
@@ -139,6 +140,7 @@ function PlayerData.pack(s)
 		polished = s.polished or 0,
 		held = s.held and {Atlas.sid(s.held.family, s.held.id), s.held.form} or nil,
 		upgrades = s.upgrades or {},
+		quest = QuestService.pack(s),
 		rate = rate,
 		seen = os.time(),
 	}
@@ -173,6 +175,7 @@ function PlayerData.unpack(record)
 		raw = count(record.raw, 0),
 		polished = count(record.polished, 0),
 		upgrades = {},
+		quest = QuestService.unpack(record.quest),
 		seen = tonumber(record.seen),
 	}
 	if type(record.upgrades) == "table" then
