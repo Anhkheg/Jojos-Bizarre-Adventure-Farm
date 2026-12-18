@@ -407,8 +407,8 @@ local function buildWheel()
 	content.ScrollBarThickness = 0
 	local dial = Instance.new("Frame")
 	dial.Name = "Dial"
-	dial.Position = UDim2.fromOffset(4, 16)
-	dial.Size = UDim2.fromOffset(272, 272)
+	dial.Position = UDim2.fromOffset(10, 28)
+	dial.Size = UDim2.fromOffset(260, 260)
 	dial.BackgroundColor3 = Config.Palette.RoyalViolet:Lerp(Config.Palette.InkDeep, 0.4)
 	dial.BorderSizePixel = 0
 	dial.Parent = content
@@ -479,7 +479,7 @@ local function buildWheel()
 	hc.CornerRadius = UDim.new(0.5, 0)
 	hc.Parent = hub
 	label(hub, "Glyph", "★", 26, INK, UDim2.fromOffset(8, 8), UDim2.fromOffset(40, 40), Enum.TextXAlignment.Center)
-	local pointer = label(content, "Pointer", "▼", 26, Config.Palette.Crimson, UDim2.fromOffset(124, 0), UDim2.fromOffset(32, 26), Enum.TextXAlignment.Center)
+	local pointer = label(content, "Pointer", "▼", 22, Config.Palette.Crimson, UDim2.fromOffset(124, 0), UDim2.fromOffset(32, 22), Enum.TextXAlignment.Center)
 	pointer.ZIndex = 12
 
 	local right = Instance.new("Frame")
@@ -909,14 +909,17 @@ local function buildTower()
 	local quit = button(content, "QuitButton", "QUIT", Config.Palette.Crimson, UDim2.new(0.75, 0, 0, 250), UDim2.new(0.25, -6, 0, 42), 15)
 	quit.TextColor3 = Config.Palette.OffWhite
 
-	local over = box(content, "Result", UDim2.fromOffset(60, 70), UDim2.new(1, -124, 0, 170), Config.UI.Panel, Config.Palette.GoldBright)
+	local over = box(content, "Result", UDim2.fromOffset(0, 90), UDim2.new(1, -4, 0, 150), Config.UI.Panel, Config.Palette.GoldBright)
 	over.ZIndex = 15
 	over.Visible = false
-	local ended = label(over, "Ended", "", 24, Config.UI.Text, UDim2.fromOffset(10, 14), UDim2.new(1, -20, 0, 30), Enum.TextXAlignment.Center)
-	local bestLine = label(over, "BestLine", "", 18, Config.Palette.GoldBright, UDim2.fromOffset(10, 48), UDim2.new(1, -20, 0, 24), Enum.TextXAlignment.Center)
-	local earned = label(over, "Earned", "", 15, Config.Palette.Lime, UDim2.fromOffset(10, 76), UDim2.new(1, -20, 0, 20), Enum.TextXAlignment.Center)
-	local again = button(over, "AgainButton", "CLIMB AGAIN", Config.Palette.Lime, UDim2.new(0, 16, 1, -52), UDim2.new(0.5, -22, 0, 38), 15)
-	local okB = button(over, "OkButton", "OK", Config.Palette.Lavender, UDim2.new(0.5, 6, 1, -52), UDim2.new(0.5, -22, 0, 38), 15)
+	over:GetPropertyChangedSignal("Visible"):Connect(function()
+		arena.Visible = not over.Visible
+	end)
+	local ended = label(over, "Ended", "", 24, Config.UI.Text, UDim2.fromOffset(10, 12), UDim2.new(1, -20, 0, 30), Enum.TextXAlignment.Center)
+	local bestLine = label(over, "BestLine", "", 18, Config.Palette.GoldBright, UDim2.fromOffset(10, 44), UDim2.new(1, -20, 0, 24), Enum.TextXAlignment.Center)
+	local earned = label(over, "Earned", "", 15, Config.Palette.Lime, UDim2.fromOffset(10, 72), UDim2.new(1, -20, 0, 20), Enum.TextXAlignment.Center)
+	local again = button(over, "AgainButton", "CLIMB AGAIN", Config.Palette.Lime, UDim2.new(0, 16, 1, -48), UDim2.new(0.5, -22, 0, 38), 15)
+	local okB = button(over, "OkButton", "OK", Config.Palette.Lavender, UDim2.new(0.5, 6, 1, -48), UDim2.new(0.5, -22, 0, 38), 15)
 	for _, d in over:GetDescendants() do
 		if d:IsA("GuiObject") then d.ZIndex = 16 end
 	end
