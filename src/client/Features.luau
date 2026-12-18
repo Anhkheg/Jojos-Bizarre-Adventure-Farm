@@ -1020,34 +1020,35 @@ local function buildLevelSigns()
 			if not anchor then continue end
 			local old = playerGui:FindFirstChild("LevelSign" .. i)
 			if old then old:Destroy() end
-			local sign = Instance.new("BillboardGui")
+			-- Use projected screen coordinates for both drawing and GuiButton hit testing.
+			-- Billboard-local rectangles can be zero or overlap unrelated world signs.
+			local sign = Instance.new("ScreenGui")
 			sign.Name = "LevelSign" .. i
-			sign.Adornee = anchor
-			-- Card sits in the bottom 66px of a taller canvas, so it never shares canvas space with the
-			-- crate/Zia signs (86px tall); the raised offset keeps it at the same spot on screen.
-			sign.Size = UDim2.fromOffset(176, 160)
-			-- Low and toward the aisle, in front of the Stand and below its name label.
-			sign.StudsOffsetWorldSpace = anchor.CFrame.LookVector * 4.5 + Vector3.new(0, 0.3, 0)
-			sign.MaxDistance = 38
-			sign.Active = true
+			sign.ScreenInsets = Enum.ScreenInsets.None
+			sign.DisplayOrder = gui.DisplayOrder - 1
 			sign.ResetOnSpawn = false
-			sign.Enabled = true
-			-- Offset-sized and centred like the guide signs: a BillboardGui can report a zero AbsoluteSize.
-			local card = box(sign, "Card", UDim2.fromScale(0.5, 1), UDim2.fromOffset(176, 66), Config.UI.Panel, Config.UI.Frame)
-			card.AnchorPoint = Vector2.new(0.5, 1)
-			local info = label(card, "Info", "", 14, Config.UI.Text, UDim2.fromOffset(8, 4), UDim2.new(1, -16, 0, 20), Enum.TextXAlignment.Center)
+			sign.Enabled = false
+			local card = box(sign, "Card", UDim2.fromOffset(0, 0), UDim2.fromOffset(196, 76), Config.UI.Panel, Config.UI.Frame)
+			card.AnchorPoint = Vector2.new(0.5, 0.5)
+			local info = label(card, "Info", "", 14, Config.UI.Text, UDim2.fromOffset(8, 4), UDim2.fromOffset(180, 22), Enum.TextXAlignment.Center)
+			info.TextScaled = true
+			local limit = Instance.new("UITextSizeConstraint")
+			limit.MaxTextSize = 15
+			limit.Parent = info
 			local buttons = {}
 			for k, spec in { { "x1", 1 }, { "x10", 10 }, { "MAX", "max" } } do
 				local b = button(card, "Level" .. spec[1], spec[1], if spec[1] == "MAX" then Config.Palette.GoldBright else Config.Palette.Lime,
-					UDim2.new((k - 1) / 3, 6, 0, 28), UDim2.new(1 / 3, -10, 0, 30), 15)
-				b.Activated:Connect(function() remote:FireServer("LevelUp", i, spec[2]) end)
+					UDim2.fromOffset(8 + (k - 1) * 62, 30), UDim2.fromOffset(56, 38), 15)
+				b.Activated:Connect(function()
+					if sign.Enabled and b.Interactable then remote:FireServer("LevelUp", i, spec[2]) end
+				end)
 				buttons[k] = b
 			end
 			card.ZIndex = 4
 			for _, d in card:GetDescendants() do
 				if d:IsA("GuiObject") then d.ZIndex = 5 end
 			end
-			local entry = { sign = sign, anchor = anchor, has = false }
+			local entry = { sign = sign, card = card, anchor = anchor, has = false }
 			table.insert(signs, entry)
 			local function refresh()
 				local u = padUnit(pad)
@@ -1056,32 +1057,61 @@ local function buildLevelSigns()
 				local cost = P.levelCost(u.family, u.level)
 				info.Text = if cost then string.format("Lv. %d  →  %s", u.level, P.formatCash(cost)) else string.format("Lv. %d  •  MAX", u.level)
 				for _, b in buttons do
+					b.Interactable = cost ~= nil
 					b.AutoButtonColor = cost ~= nil
 				end
 			end
 			pad.AttributeChanged:Connect(refresh)
 			refresh()
 		end
-		-- A sign exists only beside your own placed Stand, so distant pads never clutter the view.
-		while playerGui.Parent do
+		-- Only mount the nearest fully visible card. Update after camera movement
+		-- so its input region follows the same pad without a polling delay.
+		local active = nil
+		local function selectSign(entry)
+			if active == entry then return end
+			if active then
+				active.sign.Enabled = false
+				active.sign.Parent = nil
+			end
+			active = entry
+			if active then
+				active.sign.Parent = playerGui
+				active.sign.Enabled = true
+			end
+		end
+		local connection = game:GetService("RunService").RenderStepped:Connect(function()
 			local character = player.Character
 			local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
-			-- Only the nearest placed Stand in view gets its sign, so signs never stack.
 			local camera = workspace.CurrentCamera
-			local best, bestDist = nil, 36
-			for _, e in signs do
-				if e.has and root then
-					local dist = (root.Position - e.anchor.Position).Magnitude
-					local _, onScreen = camera:WorldToViewportPoint(e.anchor.Position)
-					if onScreen and dist < bestDist then best, bestDist = e, dist end
+			if not camera or not root or not gui.Enabled then return selectSign(nil) end
+			for _, child in gui:GetChildren() do
+				if child:IsA("Frame") and child.Visible and (child.Name:sub(-5) == "Panel"
+					or child.Name == "PurchasePreview" or child.Name == "ZaWarudoOverlay") then
+					return selectSign(nil)
 				end
 			end
+			local best, bestDist, position = nil, 36, nil
+			local size = camera.ViewportSize
 			for _, e in signs do
-				local want = if e == best then playerGui else nil
-				if e.sign.Parent ~= want then e.sign.Parent = want end
+				if not e.has or not e.anchor.Parent then continue end
+				local dist = (root.Position - e.anchor.Position).Magnitude
+				if dist >= bestDist then continue end
+				local world = e.anchor.Position + e.anchor.CFrame.LookVector * 4.5 + Vector3.new(0, 0.3, 0)
+				local point, visible = camera:WorldToViewportPoint(world)
+				if visible and point.X >= 104 and point.X <= size.X - 104
+					and point.Y >= 46 and point.Y <= size.Y - 46 then
+					best, bestDist = e, dist
+					position = UDim2.fromOffset(math.round(point.X), math.round(point.Y))
+				end
 			end
-			task.wait(0.4)
-		end
+			if best and position then best.card.Position = position end
+			selectSign(best)
+		end)
+		gui.Destroying:Connect(function()
+			connection:Disconnect()
+			selectSign(nil)
+			for _, e in signs do e.sign:Destroy() end
+		end)
 	end)
 end
 
