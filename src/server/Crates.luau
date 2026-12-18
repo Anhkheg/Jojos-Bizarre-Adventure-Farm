@@ -128,6 +128,12 @@ function Crates.use(s, action, tell)
 	end
 end
 
+-- A saved crate the player was carrying comes back as the same tool.
+function Crates.restore(s, raw, polished)
+	s.raw, s.polished = raw, polished
+	equip(s)
+end
+
 function Crates.detach(s)
 	s.closed = true
 	s.raw, s.polished, s.busy = 0, 0, false

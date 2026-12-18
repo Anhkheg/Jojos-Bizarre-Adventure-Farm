@@ -4,6 +4,7 @@ local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Atlas = require(RS.Shared.Atlas)
 local Crates = require(script.Parent.Crates)
+local PlayerData = require(script.Parent.PlayerData)
 do -- Configuration self-check: never rebalance, only report.
 	local checks, failed = Atlas.validate(), 0
 	for _, c in checks do
@@ -372,6 +373,69 @@ local function grantStudioPreview(s)
 	s.owner:SetAttribute("RollTier", s.tier)
 end
 
+local function duration(seconds)
+	if seconds >= 3600 then
+		return string.format("%dh %dm", seconds // 3600, (seconds % 3600) // 60)
+	end
+	return string.format("%dm", math.max(1, seconds // 60))
+end
+
+-- Applies an unpacked save to a fresh session, then pays offline earnings into the crate.
+local function restore(s, d)
+	if d.fresh then return end
+	s.cash.Value = d.cash
+	s.level, s.tier = d.level, d.tier
+	for i, bought in d.slots do
+		local slot = s.slots[i]
+		if slot and bought then
+			slot.bought = true
+			slot.pad:SetAttribute("Bought", true)
+		end
+	end
+	for _, u in d.found do
+		s.book:SetAttribute(Atlas.token(u.family, u.id, u.form), true)
+	end
+	local t = now()
+	for _, u in d.owned do
+		local unit = {family = u.family, id = u.id, form = u.form}
+		addOwned(s, unit)
+		local slot = s.slots[u.slot]
+		if slot and slot.bought and not slot.unit then setUnit(s, slot, unit, t) end
+	end
+	if d.held then
+		s.held = d.held
+		s.owner:SetAttribute("ArrowForm", d.held.form)
+		s.owner:SetAttribute("ArrowFamily", d.held.family)
+		s.station:SetAttribute("Held", true)
+	end
+	s.bank = d.bank
+	local rate = 0
+	for _, slot in s.slots do
+		if slot.unit then rate += value(s, slot.unit) end
+	end
+	local earned, away = PlayerData.offlineEarnings(rate, d.seen)
+	s.bank += earned
+	if d.raw + d.polished > 0 then task.defer(Crates.restore, s, d.raw, d.polished) end
+	if earned > 0 then
+		task.delay(4, function()
+			if sessions[s.owner] ~= s then return end
+			tell(s, string.format("Welcome back! Your Stands earned $%d in %s away • Collect it from your crate", earned, duration(away)))
+		end)
+	end
+end
+
+local function persist(s, release)
+	if s.saving then
+		return PlayerData.save(s.owner.UserId, PlayerData.pack(s), release)
+	end
+	return false
+end
+
+function Farm.snapshot(player)
+	local s = sessions[player]
+	return s and PlayerData.pack(s)
+end
+
 function Farm.attach(player, plot)
 	local book = player:FindFirstChild("Discoveries")
 	if not book then
@@ -411,8 +475,13 @@ function Farm.attach(player, plot)
 		warn("[Farm] " .. plot.Name .. " is claimed, but it has no ArrowStation or a full set of StandPads, so farming did not start.")
 		return
 	end
+	local record, reason = PlayerData.load(player)
+	if player.Parent ~= Players then
+		if record then PlayerData.release(player.UserId) end
+		return
+	end
 	local s = {owner=player, cash=player.leaderstats.Cash, book=book, ownedFolder=ownedFolder, station=a, slots={}, owned={},
-		bank=0, level=1, tier=1, last=0, connections={}}
+		bank=0, level=1, tier=1, last=0, connections={}, saving=record ~= nil}
 	sessions[player] = s
 	Crates.attach(s)
 	s.cash.Value = Atlas.starter
@@ -420,7 +489,20 @@ function Farm.attach(player, plot)
 		local pad = pads["StandPad"..i]
 		s.slots[i] = {pad=pad, index=i}
 	end
+	if record then
+		restore(s, PlayerData.unpack(record))
+	elseif reason == "unavailable" then
+		task.delay(4, function()
+			if sessions[player] == s then tell(s, "Saving is unavailable right now • progress this session will not be saved") end
+		end)
+	end
 	grantStudioPreview(s)
+	task.spawn(function()
+		while sessions[player] == s do
+			task.wait(PlayerData.AUTOSAVE)
+			if sessions[player] == s then persist(s, false) end
+		end
+	end)
 	for _,pr in plot:GetDescendants() do
 		if not pr:IsA("ProximityPrompt") then continue end
 		local pad = pr:FindFirstAncestorWhichIsA("Model")
@@ -471,6 +553,10 @@ function Farm.detach(player)
 	local s = sessions[player]
 	if not s then return end
 	sessions[player] = nil
+	if s.saving then
+		-- Pack before the wipe below; the save itself runs in the background.
+		task.spawn(PlayerData.save, player.UserId, PlayerData.pack(s), true)
+	end
 	Crates.detach(s)
 	for _,conn in s.connections do conn:Disconnect() end
 	for _,slot in s.slots do
@@ -496,4 +582,10 @@ remote.OnServerEvent:Connect(function(player, action, index)
 	if action == "EquipUnit" and typeof(index) == "number" and index % 1 == 0 then Farm.use(player, action, index) end
 end)
 Players.PlayerRemoving:Connect(Farm.detach)
+game:BindToClose(function()
+	for player, s in sessions do
+		if s.saving then task.spawn(persist, s, true) end
+	end
+	PlayerData.waitForPending(25)
+end)
 return Farm
