@@ -80,6 +80,31 @@ local function setOwnerLabel(plot: Model, text: string)
 	end
 end
 
+-- PlotSpawn is a marker, not a SpawnLocation. Bind the engine's spawn
+-- before farm setup, including on subsequent character resets.
+local function bindSpawn(player: Player, plot: Model)
+	local marker = plot:FindFirstChild("PlotSpawn")
+	if not marker or not marker:IsA("BasePart") then return end
+	local spawnPoint = Instance.new("SpawnLocation")
+	spawnPoint.Name = "OwnerSpawn"
+	spawnPoint.Anchored = true
+	spawnPoint.CanCollide = false
+	spawnPoint.CanQuery = false
+	spawnPoint.CanTouch = false
+	spawnPoint.Transparency = 1
+	spawnPoint.Neutral = true
+	spawnPoint.Duration = 0
+	spawnPoint.Size = Vector3.new(2, 0.2, 2)
+	local pos = marker.Position
+	local station = plot:FindFirstChild("ArrowStation")
+	local facing = station and station:GetPivot().Position
+	spawnPoint.CFrame = if facing and (facing - pos).Magnitude > 1
+		then CFrame.lookAt(pos, Vector3.new(facing.X, pos.Y, facing.Z))
+		else marker.CFrame
+	spawnPoint.Parent = plot
+	player.RespawnLocation = spawnPoint
+end
+
 local function claimPlot(player: Player): Model?
 	for i = 1, Config.PLOT_COUNT do
 		local plot = plotsFolder:FindFirstChild("Plot" .. i)
@@ -89,6 +114,7 @@ local function claimPlot(player: Player): Model?
 			player:SetAttribute("PlotIndex", i)
 			setOwnerLabel(plot, player.DisplayName .. "'s Plot")
 			playerPlot[player] = plot
+			bindSpawn(player, plot)
 			return plot
 		end
 	end
@@ -98,6 +124,8 @@ local function claimPlot(player: Player): Model?
 end
 
 local function resetPlot(plot: Model)
+	local spawnPoint = plot:FindFirstChild("OwnerSpawn")
+	if spawnPoint and spawnPoint:IsA("SpawnLocation") then spawnPoint:Destroy() end
 	plot:SetAttribute("OwnerUserId", 0)
 	setOwnerLabel(plot, "Unclaimed Plot")
 	local standPads = plot:FindFirstChild("StandPads")
@@ -120,7 +148,7 @@ end
 local function targetCFrame(player: Player, target: string): CFrame?
 	if target == "Home" then
 		local plot = playerPlot[player]
-		local spawnPart = plot and plot:FindFirstChild("PlotSpawn")
+		local spawnPart = plot and (plot:FindFirstChild("OwnerSpawn") or plot:FindFirstChild("PlotSpawn"))
 		if spawnPart and spawnPart:IsA("BasePart") then
 			return spawnPart.CFrame
 		end
@@ -212,16 +240,20 @@ function PlotService.start(plots: Folder)
 			end
 		end
 
+		-- Handle players already loading at the plaza when the server started.
+		local function placeAtHome(character: Model)
+			local root = character:WaitForChild("HumanoidRootPart", 10)
+			if not root then return end
+			task.defer(function()
+				if player.Character == character and playerPlot[player] and character.Parent then
+					teleport(player, "Home")
+				end
+			end)
+		end
+		player.CharacterAdded:Connect(placeAtHome)
+		if player.Character then task.spawn(placeAtHome, player.Character) end
 		Farm.attach(player, playerPlot[player])
 		refreshLeaderboard()
-		player.CharacterAdded:Connect(function(character)
-			-- Spawn on the player's own plot after default SpawnLocation placement finishes.
-			character:WaitForChild("HumanoidRootPart")
-			task.delay(0.2, teleport, player, "Home")
-		end)
-		if player.Character then
-			task.delay(0.2, teleport, player, "Home")
-		end
 	end
 
 	Players.PlayerAdded:Connect(onPlayerAdded)

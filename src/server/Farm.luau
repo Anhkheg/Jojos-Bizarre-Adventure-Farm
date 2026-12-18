@@ -31,7 +31,11 @@ for family, tier in Atlas.parts do
 				end
 			end
 		end
-		assert(model and model:FindFirstChild("Stand") and model:FindFirstChild("User"), "Missing Stand pair: "..row[1])
+		-- A damaged cosmetic asset must not stop plot assignment or the Index.
+		if not (model and model:FindFirstChild("Stand") and model:FindFirstChild("User")) then
+			warn("Missing Stand pair: "..row[1])
+			continue
+		end
 		model:SetAttribute("Tier", family)
 		local stand = model.Stand
 		if not stand:GetAttribute("Aura") then
@@ -355,10 +359,15 @@ local function grantStudioPreview(s)
 		for id in tier[3] do
 			for form in Atlas.forms do
 				s.book:SetAttribute(Atlas.token(family, id, form), true)
+				addOwned(s, {family = family, id = id, form = form})
 			end
-			addOwned(s, {family = family, id = id, form = 1})
 		end
 	end
+	-- One working pad lets testers swap any variant straight from Inventory.
+	local first = s.slots[1]
+	first.bought = true
+	first.pad:SetAttribute("Bought", true)
+	setUnit(s, first, s.owned[1], now())
 	s.owner:SetAttribute("UnlockedTier", s.level)
 	s.owner:SetAttribute("RollTier", s.tier)
 end
