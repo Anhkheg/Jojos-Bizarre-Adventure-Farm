@@ -468,12 +468,21 @@ local function grantProduct(s, key)
 	return true
 end
 
+-- Exported for testing in Studio. A product with id 0 never reaches
+-- ProcessReceipt, and Roblox never lets a script read a callback back, so
+-- tests call these instead. Server-only: clients cannot require this module.
+function ProgressionService.grantProduct(player: Player, key: string): boolean
+	local s = api and api.sessions[player]
+	if not s or not s.prog then return false end
+	return grantProduct(s, key)
+end
+
 local byId = {}
 for _, p in Products.Dev do
 	if p.id > 0 then byId[p.id] = p end
 end
 
-MarketplaceService.ProcessReceipt = function(info)
+local function processReceipt(info)
 	local player = Players:GetPlayerByUserId(info.PlayerId)
 	local s = player and api and api.sessions[player]
 	local product = byId[info.ProductId]
@@ -491,6 +500,9 @@ MarketplaceService.ProcessReceipt = function(info)
 	api.persist(s)
 	return Enum.ProductPurchaseDecision.PurchaseGranted
 end
+
+MarketplaceService.ProcessReceipt = processReceipt
+ProgressionService.processReceipt = processReceipt
 
 MarketplaceService.PromptGamePassPurchaseFinished:Connect(function(player, passId, bought)
 	local s = bought and api and api.sessions[player]
