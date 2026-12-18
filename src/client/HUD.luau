@@ -195,6 +195,11 @@ local function wire(gui: ScreenGui)
 		player:GetAttributeChangedSignal("CrateStatus"):Connect(updateCargo)
 		updateCargo()
 
+		local function showSlot(btn: TextButton, slot: number)
+			btn.BackgroundColor3 = slot > 0 and Color3.fromRGB(122, 245, 160) or Color3.fromRGB(255, 196, 46)
+			btn.Text = slot > 0 and ("SLOT " .. slot) or "EQUIP"
+		end
+
 		local function rebuildInventory()
 			if not content then return end
 			for _, child in content:GetChildren() do
@@ -344,8 +349,7 @@ local function wire(gui: ScreenGui)
 				btn.Font = Enum.Font.FredokaOne
 				btn.TextScaled = true
 				btn.TextColor3 = Color3.fromRGB(24, 20, 48)
-				btn.BackgroundColor3 = item.slot > 0 and Color3.fromRGB(122, 245, 160) or Color3.fromRGB(255, 196, 46)
-				btn.Text = item.slot > 0 and ("SLOT " .. item.slot) or "EQUIP"
+				showSlot(btn, item.slot)
 				btn.AutoButtonColor = true
 				btn.Parent = card
 				local btnCorner = Instance.new("UICorner")
@@ -374,7 +378,19 @@ local function wire(gui: ScreenGui)
 		task.spawn(function()
 			local owned = player:WaitForChild("OwnedStands")
 			local function watchNode(node: Instance)
-				node.AttributeChanged:Connect(queueRebuild)
+				node.AttributeChanged:Connect(function(attribute)
+					if not invPanel.Visible then return end
+					-- Slot changes don't affect income order. Keep the grid and scroll position.
+					if attribute == "Slot" and content then
+						local card = content:FindFirstChild("Stand_" .. node.Name)
+						local button = card and card:FindFirstChild("EquipButton")
+						if button and button:IsA("TextButton") then
+							showSlot(button, node:GetAttribute("Slot") or 0)
+							return
+						end
+					end
+					queueRebuild()
+				end)
 			end
 			owned.ChildAdded:Connect(function(child)
 				watchNode(child)

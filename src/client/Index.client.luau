@@ -542,7 +542,12 @@ local function draw()
 		local card=panel.Grid["Card"..k]
 		local row=group[3][k]
 		card.Visible=row~=nil
-		if not card.Visible then clear(card.Portrait) continue end
+		if not card.Visible then
+			-- Keep pooled cards inside the shorter canvas after changing tiers.
+			card.Position=UDim2.fromOffset(7,5)
+			clear(card.Portrait)
+			continue
+		end
 		card.Position=UDim2.fromOffset(7+171*(order%3),5+232*math.floor(order/3))
 		order+=1
 		local token=Atlas.token(family,k,form)
