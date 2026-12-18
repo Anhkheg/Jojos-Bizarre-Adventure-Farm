@@ -1331,6 +1331,16 @@ end
 local function wireStore()
 	local store = gui:FindFirstChild("StorePanel")
 	if not store or store:FindFirstChild("DealsButton") then return end
+	local content = store:FindFirstChild("Content")
+	if content then
+		for _, card in content:GetChildren() do
+			local btn = card:FindFirstChild("PreviewPrice")
+			if btn and btn:IsA("GuiButton") then
+				btn.Interactable = true
+				btn.AutoButtonColor = true
+			end
+		end
+	end
 	for _, child in store:GetChildren() do
 		if child:IsA("TextLabel") and string.find(child.Text, "coming soon", 1, true) then
 			child.Visible = false
