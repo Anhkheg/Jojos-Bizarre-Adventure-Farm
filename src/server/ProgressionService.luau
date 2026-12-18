@@ -17,14 +17,14 @@ local remote = Instance.new("RemoteEvent")
 remote.Name = "Features"
 remote.Parent = RS
 
-local ITEM_IDS = { "Corpse", "Rokakaka", "Wheel" }
+local ITEM_IDS = { "Corpse", "Rokakaka", "Fragment", "Wheel" }
 local function serverNow() return workspace:GetServerTimeNow() end
 
 -- Save data ------------------------------------------------------------------
 local function blank()
 	return {
-		items = { Corpse = 0, Rokakaka = 0, Wheel = 0 },
-		pity = { Grade = { 0, 0 }, Trait = { 0, 0 } },
+		items = { Corpse = 0, Rokakaka = 0, Fragment = 0, Wheel = 0 },
+		pity = { Grade = { 0, 0 }, Trait = { 0, 0 }, Mutation = { 0, 0 } },
 		streak = { day = 0, last = 0, claimed = 0 },
 		market = { rot = 0, bought = {} },
 		tower = { best = 0 },
@@ -45,7 +45,7 @@ function ProgressionService.unpack(raw)
 		for _, id in ITEM_IDS do out.items[id] = count(raw.items[id], 1e6) end
 	end
 	if type(raw.pity) == "table" then
-		for _, kind in { "Grade", "Trait" } do
+		for _, kind in { "Grade", "Trait", "Mutation" } do
 			local row = raw.pity[kind]
 			if type(row) == "table" then out.pity[kind] = { count(row[1], 1e5), count(row[2], 1e5) } end
 		end
@@ -73,7 +73,7 @@ function ProgressionService.pack(s)
 	if not p then return nil end
 	return {
 		items = table.clone(p.items),
-		pity = { Grade = table.clone(p.pity.Grade), Trait = table.clone(p.pity.Trait) },
+		pity = { Grade = table.clone(p.pity.Grade), Trait = table.clone(p.pity.Trait), Mutation = table.clone(p.pity.Mutation) },
 		streak = table.clone(p.streak),
 		-- Keep all three indices dense, including when only offer 3 sold.
 		market = { rot = p.market.rot, bought = {
@@ -96,6 +96,8 @@ local function publish(s)
 	o:SetAttribute("PityGrade2", p.pity.Grade[2])
 	o:SetAttribute("PityTrait1", p.pity.Trait[1])
 	o:SetAttribute("PityTrait2", p.pity.Trait[2])
+	o:SetAttribute("PityMutation1", p.pity.Mutation[1])
+	o:SetAttribute("PityMutation2", p.pity.Mutation[2])
 	o:SetAttribute("StreakDay", p.streak.day)
 	o:SetAttribute("StreakClaimed", p.streak.claimed == P.today())
 	local rot = P.marketRotation()
@@ -111,6 +113,7 @@ local function publish(s)
 	o:SetAttribute("OfflinePending", p.offlinePending or 0)
 	o:SetAttribute("CorpseCost", P.itemCost("Corpse", income(s)))
 	o:SetAttribute("RokakakaCost", P.itemCost("Rokakaka", income(s)))
+	o:SetAttribute("FragmentCost", P.itemCost("Fragment", income(s)))
 end
 ProgressionService.publish = publish
 
@@ -121,12 +124,14 @@ function ProgressionService.syncUnit(s, unit)
 		node:SetAttribute("Level", unit.level or 1)
 		node:SetAttribute("Grade", unit.grade or 1)
 		node:SetAttribute("Trait", unit.trait or 0)
+		node:SetAttribute("Form", unit.form)
 	end
 	local slot = unit.slotIndex and s.slots[unit.slotIndex]
 	if slot and slot.unit == unit then
 		slot.pad:SetAttribute("Level", unit.level or 1)
 		slot.pad:SetAttribute("Grade", unit.grade or 1)
 		slot.pad:SetAttribute("Trait", unit.trait or 0)
+		slot.pad:SetAttribute("Form", unit.form)
 	end
 end
 
@@ -177,6 +182,7 @@ function ProgressionService.boosts(s): (number, number)
 	if t < (workspace:GetAttribute("ServerLuckUntil") or 0) then luck += Products.SERVER_LUCK_BONUS end
 	local start = workspace:GetAttribute("ZaWarudoStart") or 0
 	if t >= start + P.Events.cinematic and t < (workspace:GetAttribute("ZaWarudoUntil") or 0) then cash *= P.Events.cash end
+	if t < (workspace:GetAttribute("WeatherUntil") or 0) then luck += P.Weather.luck end
 	return luck, cash
 end
 
@@ -191,6 +197,7 @@ end
 local LAB = {
 	Grade = { item = "Corpse", list = P.Grades, pity = P.GradePity, field = "grade", default = 1 },
 	Trait = { item = "Rokakaka", list = P.Traits, pity = P.TraitPity, field = "trait", default = 0 },
+	Mutation = { item = "Fragment", list = P.Mutations, pity = P.MutationPity, field = "form", default = 1 },
 }
 
 local function labRoll(s, kind, slotIndex, stops)
@@ -227,10 +234,18 @@ local function labRoll(s, kind, slotIndex, stops)
 	elseif counters[1] >= lab.pity[1].goal then
 		minRank = lab.pity[1].rank
 	end
-	local rank = P.pick(lab.list, rng, minRank)
+	local rank
+	if kind == "Mutation" then
+		-- Same luck as rolling an Arrow (upgrades, passes, Server Luck, rain).
+		rank = Atlas.mutation.roll(rng, s.luckMult)
+		if rank < minRank then rank = P.pick(lab.list, rng, minRank) end
+	else
+		rank = P.pick(lab.list, rng, minRank)
+	end
 	if rank >= lab.pity[1].rank then counters[1] = 0 end
 	if rank >= lab.pity[2].rank then counters[2] = 0 end
 	unit[lab.field] = rank
+	if kind == "Mutation" then s.book:SetAttribute(Atlas.token(unit.family, unit.id, rank), true) end
 	ProgressionService.syncUnit(s, unit)
 	api.update(s)
 	publish(s)
@@ -434,6 +449,16 @@ function ProgressionService.zaWarudo()
 	task.delay(P.Events.cinematic + P.Events.window + 0.1, syncAll)
 end
 
+-- Weather Report's rain. Exported so tests can start it without waiting for the clock.
+function ProgressionService.weather()
+	local t = serverNow()
+	local untilAt = math.max(workspace:GetAttribute("WeatherUntil") or 0, t) + P.Weather.duration
+	workspace:SetAttribute("WeatherUntil", untilAt)
+	syncAll()
+	remote:FireAllClients("Banner", string.format("%s! Luck +%gx for %d minutes", P.Weather.name, P.Weather.luck, P.Weather.duration // 60))
+	task.delay(untilAt - t + 0.1, syncAll)
+end
+
 local function serverLuck()
 	local t = serverNow()
 	local untilAt = math.max(workspace:GetAttribute("ServerLuckUntil") or 0, t) + Products.SERVER_LUCK_SECS
@@ -590,7 +615,7 @@ remote.OnServerEvent:Connect(function(player, action, a, b)
 	local t = os.clock()
 	if last[player] and t - last[player] < 0.12 then return end
 	last[player] = t
-	if action == "LabRoll" and (a == "Grade" or a == "Trait") and type(b) == "table" then
+	if action == "LabRoll" and LAB[a] ~= nil and type(b) == "table" then
 		local stops = {}
 		if type(b.stops) == "table" then
 			for _, r in b.stops do
@@ -598,7 +623,7 @@ remote.OnServerEvent:Connect(function(player, action, a, b)
 			end
 		end
 		labRoll(s, a, b.slot, if b.auto then stops else nil)
-	elseif action == "BuyItem" and (a == "Corpse" or a == "Rokakaka") then
+	elseif action == "BuyItem" and (a == "Corpse" or a == "Rokakaka" or a == "Fragment") then
 		buyItem(s, a, b)
 	elseif action == "LevelUp" then
 		levelUp(s, a, b)
@@ -628,6 +653,8 @@ function ProgressionService.init(farmApi)
 	workspace:SetAttribute("UpdateName", P.UPDATE_NAME)
 	local nextEvent = serverNow() + P.Events.first
 	workspace:SetAttribute("NextEventAt", nextEvent)
+	local nextWeather = serverNow() + P.Weather.first
+	workspace:SetAttribute("NextWeatherAt", nextWeather)
 	local rotation = P.marketRotation()
 	workspace:SetAttribute("MarketRotation", rotation)
 	workspace:SetAttribute("MarketNextAt", (rotation + 1) * P.MARKET_PERIOD)
@@ -639,6 +666,11 @@ function ProgressionService.init(farmApi)
 				ProgressionService.zaWarudo()
 				nextEvent = serverNow() + P.Events.interval
 				workspace:SetAttribute("NextEventAt", nextEvent)
+			end
+			if serverNow() >= nextWeather then
+				ProgressionService.weather()
+				nextWeather = serverNow() + P.Weather.interval
+				workspace:SetAttribute("NextWeatherAt", nextWeather)
 			end
 			local rot = P.marketRotation()
 			if rot ~= rotation then

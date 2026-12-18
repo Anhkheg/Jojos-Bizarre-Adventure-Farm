@@ -62,6 +62,14 @@ P.Traits = {
 }
 P.TraitPity = { { rank = 6, goal = 400, label = "Over Heaven" }, { rank = 7, goal = 1500, label = "Requiem" } }
 
+-- Mutations (Arrow Fragment). The same odds and multipliers an Arrow rolls with
+-- (Mutations.luau), so a reroll can never beat or undercut a fresh Arrow.
+P.Mutations = {}
+for rank, form in Atlas.forms do
+	P.Mutations[rank] = { id = form[1], mult = form[3], weight = form.weight, color = form[2], chance = form.chance, rank = rank }
+end
+P.MutationPity = { { rank = 9, goal = 500, label = "Celestial" }, { rank = 10, goal = 1500, label = "Void" } }
+
 local function finish(list)
 	local total = 0
 	for rank, row in list do
@@ -115,6 +123,7 @@ end
 P.Items = {
 	Corpse = { name = "Saint's Corpse Part", short = "Corpse Part", desc = "Rerolls one Stand's Grade", base = 250, incomeSecs = 45, color = "FFBF39" },
 	Rokakaka = { name = "Rokakaka Fruit", short = "Rokakaka", desc = "Rerolls one Stand's Trait", base = 400, incomeSecs = 75, color = "FF407C" },
+	Fragment = { name = "Arrow Fragment", short = "Fragment", desc = "Rerolls one Stand's Mutation", base = 500, incomeSecs = 90, color = "C77DFF" },
 	Wheel = { name = "Arrow Wheel Token", short = "Wheel Token", desc = "Spins the Arrow Wheel once", base = nil, color = "48D6EC" },
 }
 
@@ -198,6 +207,15 @@ P.Events = {
 	window = 90, -- seconds of stopped time
 	cash = 2, -- crate sale multiplier while time is stopped
 	cinematic = 4.5,
+}
+
+-- Weather Report's rain: a server-wide luck boost on its own clock, separate from ZA WARUDO.
+P.Weather = {
+	first = 10 * 60, -- first rain after the server starts
+	interval = 30 * 60, -- from one rain's start to the next
+	duration = 10 * 60,
+	luck = 0.5, -- added to the luck multiplier while it rains
+	name = "Weather Report's Rain",
 }
 -- Countdown target for the hub board (UTC).
 P.UPDATE_NAME = "Christmas Crusaders Update"

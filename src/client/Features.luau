@@ -281,7 +281,7 @@ local function buildRuleBook()
 		end
 	end
 
-	local mut = page("MUTATIONS  •  every Arrow rolls one")
+	local mut = page("MUTATIONS  •  Arrow Fragment rerolls")
 	local rows = {}
 	for _, form in Atlas.forms do
 		table.insert(rows, { form[1], "×" .. form[3] .. " income", pct(form.chance), "1 in " .. math.round(form.expected), color = Color3.fromHex(form[2]):Lerp(Color3.new(1, 1, 1), 0.3) })
@@ -608,8 +608,15 @@ local function buildLab()
 	content.AutomaticCanvasSize = Enum.AutomaticSize.None
 	content.ScrollBarThickness = 0
 	local tabs = {
-		Grade = button(header, "GradeTab", "GRADE", Config.Palette.GoldBright, UDim2.fromOffset(180, 10), UDim2.fromOffset(110, 32)),
-		Trait = button(header, "TraitTab", "TRAIT", Config.Palette.Lavender, UDim2.fromOffset(298, 10), UDim2.fromOffset(110, 32)),
+		Grade = button(header, "GradeTab", "GRADE", Config.Palette.GoldBright, UDim2.fromOffset(160, 10), UDim2.fromOffset(100, 32)),
+		Trait = button(header, "TraitTab", "TRAIT", Config.Palette.Lavender, UDim2.fromOffset(268, 10), UDim2.fromOffset(100, 32)),
+		Mutation = button(header, "MutationTab", "MUTATION", Config.Palette.Lavender, UDim2.fromOffset(376, 10), UDim2.fromOffset(110, 32)),
+	}
+	-- One row per reroll layer: its item, odds table, pity and row height.
+	local KINDS = {
+		Grade = { item = "Corpse", rows = P.Grades, pity = P.GradePity, h = 19, prefix = "Grade " },
+		Trait = { item = "Rokakaka", rows = P.Traits, pity = P.TraitPity, h = 24, prefix = "" },
+		Mutation = { item = "Fragment", rows = P.Mutations, pity = P.MutationPity, h = 15, prefix = "" },
 	}
 	local list = Instance.new("ScrollingFrame")
 	list.Name = "Slots"
@@ -653,10 +660,10 @@ local function buildLab()
 	local kind = "Grade"
 	local slot = 0
 	local autoOn = false
-	local stops = { Grade = { [8] = true, [9] = true }, Trait = { [6] = true, [7] = true } }
+	local stops = { Grade = { [8] = true, [9] = true }, Trait = { [6] = true, [7] = true }, Mutation = { [9] = true, [10] = true, [11] = true } }
 	local oddsRows = {}
 
-	local function itemId() return if kind == "Grade" then "Corpse" else "Rokakaka" end
+	local function itemId() return KINDS[kind].item end
 	local function setAuto(on: boolean)
 		autoOn = on
 		auto.Text = if on then "AUTO: ON" else "AUTO: OFF"
@@ -666,8 +673,9 @@ local function buildLab()
 	local function renderOdds()
 		for _, r in oddsRows do r:Destroy() end
 		oddsRows = {}
-		local rows = if kind == "Grade" then P.Grades else P.Traits
-		local h = if kind == "Grade" then 19 else 24
+		local rows = KINDS[kind].rows
+		local h = KINDS[kind].h
+		local textSize = if h < 18 then 12 else 13
 		for rank, row in rows do
 			local r = box(rowsFrame, "Odds" .. rank, UDim2.fromOffset(0, (rank - 1) * (h + 1)), UDim2.new(1, -4, 0, h), ROW)
 			local tick = Instance.new("TextButton")
@@ -688,9 +696,12 @@ local function buildLab()
 				stops[kind][rank] = not stops[kind][rank] or nil
 				paint()
 			end)
-			label(r, "Name", (if kind == "Grade" then "Grade " else "") .. row.id, 13, Color3.fromHex(row.color), UDim2.fromOffset(24, 0), UDim2.new(0.5, -24, 1, 0))
-			label(r, "Mult", "×" .. row.mult, 13, Config.Palette.OffWhite, UDim2.new(0.5, 0, 0, 0), UDim2.new(0.22, 0, 1, 0))
-			label(r, "Chance", pct(row.chance), 13, Config.Palette.OffWhite, UDim2.new(0.72, 0, 0, 0), UDim2.new(0.28, -8, 1, 0), Enum.TextXAlignment.Right)
+			-- Lighten mutation colours as the Rule Book does: Shadow is near-black on these rows.
+			local color = Color3.fromHex(row.color)
+			if kind == "Mutation" then color = color:Lerp(Color3.new(1, 1, 1), 0.3) end
+			label(r, "Name", KINDS[kind].prefix .. row.id, textSize, color, UDim2.fromOffset(24, 0), UDim2.new(0.5, -24, 1, 0))
+			label(r, "Mult", "×" .. row.mult, textSize, Config.Palette.OffWhite, UDim2.new(0.5, 0, 0, 0), UDim2.new(0.22, 0, 1, 0))
+			label(r, "Chance", pct(row.chance), textSize, Config.Palette.OffWhite, UDim2.new(0.72, 0, 0, 0), UDim2.new(0.28, -8, 1, 0), Enum.TextXAlignment.Right)
 			table.insert(oddsRows, r)
 		end
 	end
@@ -710,7 +721,8 @@ local function buildLab()
 			b.TextYAlignment = Enum.TextYAlignment.Center
 			b.TextWrapped = true
 			b.TextTruncate = Enum.TextTruncate.None
-			b.Text = string.format("  S%d  %s\n  %s • %s", u.slot, Atlas.key(u.family, u.id), g.id, if t then t.id else "No trait")
+			b.Text = if kind == "Mutation" then string.format("  S%d  %s\n  %s", u.slot, Atlas.key(u.family, u.id), Atlas.forms[u.form][1])
+				else string.format("  S%d  %s\n  %s • %s", u.slot, Atlas.key(u.family, u.id), g.id, if t then t.id else "No trait")
 			b.Activated:Connect(function()
 				slot = u.slot
 				setAuto(false)
@@ -723,13 +735,13 @@ local function buildLab()
 			return refresh()
 		end
 		if current then
-			local value = if kind == "Grade" then P.Grades[current.grade] else P.Traits[current.trait]
+			local value = if kind == "Grade" then P.Grades[current.grade] elseif kind == "Trait" then P.Traits[current.trait] else P.Mutations[current.form]
 			selected.Text = string.format("%s  •  %s %s  •  $%.2f/s", Atlas.key(current.family, current.id), kind,
 				if value then value.id .. " (×" .. value.mult .. ")" else "none", current.rate)
 		else
 			selected.Text = "Put a Stand on a slot to use the Lab"
 		end
-		local pityCfg = if kind == "Grade" then P.GradePity else P.TraitPity
+		local pityCfg = KINDS[kind].pity
 		for i = 1, 2 do
 			local n = attr("Pity" .. kind .. i, 0)
 			pity[i].label.Text = string.format("%s pity %d/%d", pityCfg[i].label, n, pityCfg[i].goal)
@@ -738,8 +750,9 @@ local function buildLab()
 		local id = itemId()
 		roll.Text = string.format("ROLL (%d)", attr("Item_" .. id, 0))
 		buy.Text = "BUY " .. P.formatCash(P.itemCost(id, attr("FarmIncome", 0)) or 0)
-		tabs.Grade.BackgroundColor3 = if kind == "Grade" then Config.Palette.GoldBright else Config.Palette.Lavender
-		tabs.Trait.BackgroundColor3 = if kind == "Trait" then Config.Palette.GoldBright else Config.Palette.Lavender
+		for name, tab in tabs do
+			tab.BackgroundColor3 = if kind == name then Config.Palette.GoldBright else Config.Palette.Lavender
+		end
 	end
 
 	local function stopList()
@@ -780,10 +793,10 @@ local function buildLab()
 			setAuto(false)
 		elseif k == "LabResult" and data.kind == kind and autoOn and stops[kind][data.rank] then
 			setAuto(false)
-			banner("AUTO STOP: " .. (if kind == "Grade" then "Grade " .. P.Grades[data.rank].id else P.Traits[data.rank].id), Config.Palette.Lime)
+			banner("AUTO STOP: " .. KINDS[kind].prefix .. KINDS[kind].rows[data.rank].id, Config.Palette.Lime)
 		end
 	end)
-	for _, a in { "Item_Corpse", "Item_Rokakaka", "PityGrade1", "PityGrade2", "PityTrait1", "PityTrait2", "FarmIncome" } do
+	for _, a in { "Item_Corpse", "Item_Rokakaka", "Item_Fragment", "PityGrade1", "PityGrade2", "PityTrait1", "PityTrait2", "PityMutation1", "PityMutation2", "FarmIncome" } do
 		player:GetAttributeChangedSignal(a):Connect(function() if panel.Visible then refresh() end end)
 	end
 	panel:GetPropertyChangedSignal("Visible"):Connect(function()
@@ -1145,7 +1158,7 @@ local function buildLevelSigns()
 				local x, y = position.X.Offset, position.Y.Offset
 				local function clear(px, py)
 					if px < 104 or px > size.X-104 or py < 44+inset.Y or py > size.Y-44 then return false end
-					for _, name in {"TimeStopChip","TowerChip","TopBar","QuestTracker","CashDisplay","MultiplierDisplay","LeftMenu","ToastBanner"} do
+					for _, name in {"TimeStopChip","TowerChip","WeatherChip","TopBar","QuestTracker","CashDisplay","MultiplierDisplay","LeftMenu","ToastBanner"} do
 						local item = gui:FindFirstChild(name)
 						if not item or not item.Visible then continue end
 						local a = item.AbsolutePosition + inset
@@ -1291,6 +1304,102 @@ local function buildEvents()
 	end)
 end
 
+-- Weather Report's rain: a countdown chip above the multipliers, rain around the camera
+-- and cooler light while it lasts. Everything here is local; the server owns the clock.
+local function buildWeather()
+	local RunService = game:GetService("RunService")
+	local chip = Instance.new("TextLabel")
+	chip.Name = "WeatherChip"
+	chip.Size = UDim2.fromOffset(204, 28)
+	chip.BackgroundColor3 = Color3.fromRGB(22, 34, 52)
+	chip.Font = FONT
+	chip.TextSize = 14
+	chip.TextColor3 = Color3.fromRGB(170, 215, 255)
+	chip.Visible = false
+	chip.Parent = gui
+	round(chip, 10, Color3.fromRGB(110, 170, 240), 2)
+	local fit = Instance.new("UIScale")
+	fit.Name = "Fit"
+	fit.Parent = chip
+
+	local tint = Lighting:FindFirstChild("WeatherTint") :: ColorCorrectionEffect?
+	if not tint then
+		tint = Instance.new("ColorCorrectionEffect")
+		tint.Name = "WeatherTint"
+		tint.Parent = Lighting
+	end
+	tint.Enabled = false
+	tint.TintColor = Color3.fromRGB(210, 225, 255)
+	tint.Brightness = -0.05
+	tint.Saturation = -0.15
+
+	local cloud = Instance.new("Part")
+	cloud.Name = "RainCloud"
+	cloud.Anchored = true
+	cloud.CanCollide = false
+	cloud.CanQuery = false
+	cloud.CanTouch = false
+	cloud.CastShadow = false
+	cloud.Transparency = 1
+	cloud.Size = Vector3.new(40, 1, 40)
+	local drops = Instance.new("ParticleEmitter")
+	drops.Name = "Drops"
+	drops.Enabled = false
+	drops.EmissionDirection = Enum.NormalId.Bottom
+	drops.Orientation = Enum.ParticleOrientation.VelocityParallel
+	-- Dense, slow and bright enough to read as rain against the light plots.
+	drops.Rate = 1400
+	drops.Lifetime = NumberRange.new(1.3, 1.7)
+	drops.Speed = NumberRange.new(40, 50)
+	drops.Size = NumberSequence.new(0.14)
+	drops.Squash = NumberSequence.new(-3)
+	drops.Transparency = NumberSequence.new(0.1)
+	drops.Color = ColorSequence.new(Color3.fromRGB(235, 245, 255))
+	drops.LightEmission = 1
+	drops.Parent = cloud
+	cloud.Parent = workspace.CurrentCamera
+
+	local follow: RBXScriptConnection? = nil
+	task.spawn(function()
+		while gui.Parent do
+			local t = now()
+			local untilAt = workspace:GetAttribute("WeatherUntil") or 0
+			local nextAt = workspace:GetAttribute("NextWeatherAt")
+			local raining = t < untilAt
+			if raining ~= drops.Enabled then
+				drops.Enabled = raining
+				tint.Enabled = raining
+				if raining and not follow then
+					follow = RunService.RenderStepped:Connect(function()
+						local camera = workspace.CurrentCamera
+						if camera and cloud.Parent ~= camera then cloud.Parent = camera end
+						if camera then
+							-- Drop it just ahead of the camera so the streaks fall through the view.
+							local flat = camera.CFrame.LookVector * Vector3.new(1, 0, 1)
+							local ahead = if flat.Magnitude > 0.01 then flat.Unit * 14 else Vector3.zero
+							cloud.CFrame = CFrame.new(camera.CFrame.Position + ahead + Vector3.new(0, 24, 0))
+						end
+					end)
+				elseif not raining and follow then
+					follow:Disconnect()
+					follow = nil
+				end
+			end
+			local mult = gui:FindFirstChild("MultiplierDisplay") :: Frame?
+			if mult then
+				chip.AnchorPoint = mult.AnchorPoint
+				local scale = (mult:FindFirstChild("Fit") :: UIScale?)
+				fit.Scale = if scale then scale.Scale else 1
+				chip.Position = mult.Position + UDim2.fromOffset(0, -math.ceil(mult.AbsoluteSize.Y + 6))
+			end
+			chip.Text = if raining then string.format("RAIN  •  LUCK +%gx  •  %s", P.Weather.luck, clock(untilAt - t))
+				elseif nextAt then "Next rain in " .. clock(nextAt - t) else ""
+			chip.Visible = (raining or nextAt ~= nil) and mult ~= nil and not menuOpen()
+			task.wait(0.25)
+		end
+	end)
+end
+
 -- Hub countdown board (world SurfaceGui, text drawn locally) ------------------------------
 local function driveBoard()
 	task.spawn(function()
@@ -1403,6 +1512,7 @@ function Features.build(screen: ScreenGui, helpers)
 	buildDeals()
 	buildLevelSigns()
 	buildEvents()
+	buildWeather()
 	driveBoard()
 	wireStalls()
 	wireStore()

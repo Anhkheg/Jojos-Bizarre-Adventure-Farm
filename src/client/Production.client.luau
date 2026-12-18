@@ -212,7 +212,8 @@ local function slot(pad,t,origin,stationModel)
 	end
 	local start = pad:GetAttribute("Start")
 	local family,form = pad:GetAttribute("Family"),pad:GetAttribute("Form")
-	local s = scene(pad,start or "Blank")
+	-- A Lab reroll changes the mutation without a new summon, so redraw on either.
+	local s = scene(pad,tostring(start or "Blank").."/"..tostring(form))
 	if not start or t < start or not family or not form or not models:FindFirstChild(pad:GetAttribute("StandId") or "") then
 		show(s,"blank",models.Blank,facing)
 		if start and family and form then
