@@ -676,7 +676,9 @@ remote.OnClientEvent:Connect(function(message,announcement)
 	ticket+=1
 	local current=ticket
 	index.Notice.Text=message
-	index.Notice.Visible=true
+	-- HUD already displays Farm messages. Keep the legacy fallback and rare chimes.
+	local hud = index.Parent:FindFirstChild("MainHUD")
+	index.Notice.Visible = not (hud and hud.Enabled and hud:FindFirstChild("ToastBanner"))
 	if announcement then chime(announcement) end
 	task.delay(announcement and 6 or 2.6,function()
 		if ticket==current then index.Notice.Visible=false end
