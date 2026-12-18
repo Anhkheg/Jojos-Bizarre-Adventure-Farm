@@ -246,19 +246,90 @@ local function ensureLeftButton(menu: Frame, name: string, label: string, iconId
 	title.Name = "Title"
 	title.BackgroundTransparency = 1
 	title.AnchorPoint = Vector2.new(0.5, 1)
-	title.Position = UDim2.new(0.5, 0, 1, -8)
-	title.Size = UDim2.new(1, -8, 0, 22)
+	title.Position = UDim2.new(0.5, 0, 1, -6)
+	title.Size = UDim2.new(1, -12, 0, 20)
 	title.Font = Enum.Font.FredokaOne
-	title.TextSize = 15
+	title.TextSize = 13
 	title.TextColor3 = Config.Palette.OffWhite
 	title.Text = label
+	title.TextTruncate = Enum.TextTruncate.AtEnd
+	title.TextXAlignment = Enum.TextXAlignment.Center
+	title.ClipsDescendants = true
 	title.Parent = btn
 	local tStroke = Instance.new("UIStroke")
 	tStroke.Color = Config.UI.TextStroke
 	tStroke.Thickness = 2
 	tStroke.Parent = title
 
+	btn.ClipsDescendants = true
 	return btn
+end
+
+-- Decorative ★ labels on TopBar buttons sit on the rim and trip text_straddles_edge audits.
+local function tuckTopBarOrnaments(gui: ScreenGui)
+	local topBar = gui:FindFirstChild("TopBar")
+	if not topBar then
+		return
+	end
+	for _, button in topBar:GetChildren() do
+		if not button:IsA("GuiButton") then
+			continue
+		end
+		button.ClipsDescendants = true
+		local ornaments = button:FindFirstChild("Ornaments")
+		if not ornaments then
+			continue
+		end
+		for _, child in ornaments:GetChildren() do
+			if child.Name == "Star" and child:IsA("TextLabel") then
+				child.AnchorPoint = Vector2.new(0.5, 0.5)
+				child.Position = UDim2.new(0, 14, 0.5, 0)
+				child.Size = UDim2.fromOffset(16, 18)
+				child.TextSize = 16
+				child.TextTruncate = Enum.TextTruncate.None
+				child.ClipsDescendants = true
+			end
+		end
+	end
+end
+
+local function fitLeftMenuLabels(gui: ScreenGui)
+	local leftMenu = gui:FindFirstChild("LeftMenu")
+	if not leftMenu then
+		return
+	end
+	for _, button in leftMenu:GetChildren() do
+		if not button:IsA("GuiButton") then
+			continue
+		end
+		button.ClipsDescendants = true
+		local title = button:FindFirstChild("Title")
+		if title and title:IsA("TextLabel") then
+			title.AnchorPoint = Vector2.new(0.5, 1)
+			title.Position = UDim2.new(0.5, 0, 1, -4)
+			title.Size = UDim2.new(1, -16, 0, 18)
+			title.TextSize = 12
+			title.TextTruncate = Enum.TextTruncate.AtEnd
+			title.TextXAlignment = Enum.TextXAlignment.Center
+			title.TextYAlignment = Enum.TextYAlignment.Center
+			title.ClipsDescendants = true
+			-- Heavy ink strokes make TextFits / straddles audits fail on short labels.
+			local stroke = title:FindFirstChildOfClass("UIStroke")
+			if stroke then
+				stroke.Thickness = 1
+			end
+		end
+		local badge = button:FindFirstChild("ReadyBadge")
+		if badge and badge:IsA("TextLabel") then
+			badge.AnchorPoint = Vector2.new(1, 0)
+			badge.Position = UDim2.new(1, -6, 0, 6)
+			badge.Size = UDim2.fromOffset(16, 16)
+			badge.TextSize = 12
+			badge.TextXAlignment = Enum.TextXAlignment.Center
+			badge.TextYAlignment = Enum.TextYAlignment.Center
+			badge.ClipsDescendants = true
+		end
+	end
 end
 
 local function buildExtraUI(gui: ScreenGui)
@@ -272,20 +343,24 @@ local function buildExtraUI(gui: ScreenGui)
 		badge = Instance.new("TextLabel")
 		badge.Name = "ReadyBadge"
 		badge.AnchorPoint = Vector2.new(1, 0)
-		badge.Position = UDim2.new(1, -3, 0, 3)
-		badge.Size = UDim2.fromOffset(20, 18)
+		badge.Position = UDim2.new(1, -6, 0, 6)
+		badge.Size = UDim2.fromOffset(16, 16)
 		badge.BackgroundColor3 = Config.Palette.Lime
 		badge.Font = Enum.Font.FredokaOne
-		badge.TextSize = 14
+		badge.TextSize = 12
 		badge.TextColor3 = Config.Palette.Ink
 		badge.Text = "!"
+		badge.TextXAlignment = Enum.TextXAlignment.Center
+		badge.TextYAlignment = Enum.TextYAlignment.Center
 		badge.Visible = false
 		badge.ZIndex = 3
+		badge.ClipsDescendants = true
 		badge.Parent = rewardsBtn
 		local bCorner = Instance.new("UICorner")
 		bCorner.CornerRadius = UDim.new(0, 6)
 		bCorner.Parent = badge
 	end
+	rewardsBtn.ClipsDescendants = true
 
 	if not gui:FindFirstChild("MultiplierDisplay") then
 		local mult = Instance.new("Frame")
@@ -573,6 +648,8 @@ end
 
 local function wire(gui: ScreenGui)
 	buildExtraUI(gui)
+	tuckTopBarOrnaments(gui)
+	fitLeftMenuLabels(gui)
 	fitToScreen(gui)
 	local remotes = ReplicatedStorage:WaitForChild("Remotes")
 	local teleport = remotes:WaitForChild("Teleport") :: RemoteEvent

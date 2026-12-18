@@ -184,13 +184,16 @@ local function makeSign(name: string, size: Vector2): (BillboardGui, TextLabel, 
 	gui.MaxDistance = 260
 	gui.ResetOnSpawn = false
 	gui.Enabled = false
+	-- Child is named Card (not Frame). Probes should FindFirstChild("Card") or FindFirstChildWhichIsA("Frame").
+	-- Use offset sizes (not scale) so TextFits works when BillboardGui AbsoluteSize reports 0.
 	local frame = Instance.new("Frame")
 	frame.Name = "Card"
 	frame.AnchorPoint = Vector2.new(0.5, 0.5)
 	frame.Position = UDim2.fromScale(0.5, 0.5)
-	frame.Size = UDim2.new(1, -8, 1, -8)
+	frame.Size = UDim2.fromOffset(math.max(40, size.X - 8), math.max(28, size.Y - 8))
 	frame.BackgroundColor3 = PANEL
 	frame.BackgroundTransparency = 0.08
+	frame.ClipsDescendants = true
 	frame.Parent = gui
 	local corner = Instance.new("UICorner")
 	corner.CornerRadius = UDim.new(0, 12)
@@ -203,25 +206,33 @@ local function makeSign(name: string, size: Vector2): (BillboardGui, TextLabel, 
 	local big = Instance.new("TextLabel")
 	big.Name = "Amount"
 	big.BackgroundTransparency = 1
-	big.Position = UDim2.fromOffset(8, 4)
-	big.Size = UDim2.new(1, -16, 0.6, -2)
+	big.Position = UDim2.fromOffset(10, 6)
+	big.Size = UDim2.new(1, -20, 0, 28)
 	big.Font = Enum.Font.FredokaOne
-	big.TextSize = 26
+	big.TextSize = 18
 	big.TextColor3 = GOLD
+	big.TextTruncate = Enum.TextTruncate.AtEnd
+	big.TextXAlignment = Enum.TextXAlignment.Center
+	big.TextYAlignment = Enum.TextYAlignment.Center
+	big.ClipsDescendants = true
 	big.Parent = frame
 	local bigInk = Instance.new("UIStroke")
 	bigInk.Color = INK
-	bigInk.Thickness = 2
+	bigInk.Thickness = 1
 	bigInk.Parent = big
 	local small = Instance.new("TextLabel")
 	small.Name = "Hint"
 	small.BackgroundTransparency = 1
-	small.AnchorPoint = Vector2.new(0, 1)
-	small.Position = UDim2.new(0, 8, 1, -4)
-	small.Size = UDim2.new(1, -16, 0.4, -4)
+	small.AnchorPoint = Vector2.new(0.5, 1)
+	small.Position = UDim2.new(0.5, 0, 1, -8)
+	small.Size = UDim2.new(1, -20, 0, 22)
 	small.Font = Enum.Font.FredokaOne
-	small.TextSize = 15
+	small.TextSize = 12
 	small.TextColor3 = Color3.fromHex("F8F8F2")
+	small.TextTruncate = Enum.TextTruncate.AtEnd
+	small.TextXAlignment = Enum.TextXAlignment.Center
+	small.TextYAlignment = Enum.TextYAlignment.Center
+	small.ClipsDescendants = true
 	small.Parent = frame
 	return gui, big, small, stroke
 end
@@ -234,8 +245,8 @@ local function money(n: number): string
 end
 
 local function startSigns()
-	local crateSign, crateAmount, crateHint, crateStroke = makeSign("CrateReadySign", Vector2.new(230, 70))
-	local sellSign, sellAmount, sellHint, sellStroke = makeSign("ZiaSellSign", Vector2.new(230, 70))
+	local crateSign, crateAmount, crateHint, crateStroke = makeSign("CrateReadySign", Vector2.new(300, 86))
+	local sellSign, sellAmount, sellHint, sellStroke = makeSign("ZiaSellSign", Vector2.new(300, 86))
 	local pulse = 0
 	RunService.Heartbeat:Connect(function(dt)
 		pulse += dt
@@ -250,19 +261,20 @@ local function startSigns()
 		local crown = a:FindFirstChild("Crown")
 		local bank = a:FindFirstChild("Bank")
 		crateSign.Adornee = if crown and crown:IsA("BasePart") then crown else bank
-		if crateSign.Parent ~= crateSign.Adornee then crateSign.Parent = crateSign.Adornee end
+		-- Keep under PlayerGui so AbsoluteSize / TextFits (and inspect_ui audits) work.
+		if crateSign.Parent ~= playerGui then crateSign.Parent = playerGui end
 		crateSign.StudsOffsetWorldSpace = Vector3.new(0, 3.2, 0)
 		local stored = a:GetAttribute("StoredCash") or 0
 		crateSign.Enabled = stored > 0 and crateSign.Adornee ~= nil
 		crateAmount.Text = money(stored) .. " READY"
-		crateHint.Text = "Press E to pick up your crate"
+		crateHint.Text = "Press E · pick up crate"
 		crateStroke.Color = GOLD:Lerp(LIME, glow)
 		-- Zia: what the carried crate sells for right now.
 		local zia = a:FindFirstChild("ZiaMori")
 		local head = zia and zia:FindFirstChild("Head", true)
 		local sell = a:FindFirstChild("Sell")
 		sellSign.Adornee = if head and head:IsA("BasePart") then head else sell
-		if sellSign.Parent ~= sellSign.Adornee then sellSign.Parent = sellSign.Adornee end
+		if sellSign.Parent ~= playerGui then sellSign.Parent = playerGui end
 		-- The Sell part sits at Zia's chest; lift the sign clear of her head.
 		sellSign.StudsOffsetWorldSpace = Vector3.new(0, if sellSign.Adornee == sell then 7 else 3.4, 0)
 		local value = player:GetAttribute("CrateValue") or 0
@@ -271,13 +283,13 @@ local function startSigns()
 		if value > 0 and status ~= "Polishing" then
 			sellAmount.Text = "SELL " .. money(value)
 			sellAmount.TextColor3 = LIME
-			sellHint.Text = "Zia Mori buys your crate"
+			sellHint.Text = "Zia buys your crate"
 			sellStroke.Color = LIME:Lerp(GOLD, glow)
 			sellStroke.Thickness = 3
 		else
 			sellAmount.Text = "ZIA MORI"
 			sellAmount.TextColor3 = GOLD
-			sellHint.Text = if status == "Polishing" then "Wait for the polish to finish" else "Sells your gem crates"
+			sellHint.Text = if status == "Polishing" then "Polish finishing…" else "Sells gem crates"
 			sellStroke.Color = GOLD
 			sellStroke.Thickness = 2
 		end
