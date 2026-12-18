@@ -5,15 +5,21 @@ local Quests = require(RS.Shared.Quests)
 
 local QuestService = {}
 
+-- Stat steps read the farm, but never count what the Studio preview granted
+-- (slot.preview / unit.preview); the preview also leaves s.level at the real unlock.
 local function statValue(s, stat: string): number
 	if stat == "Slots" then
 		local n = 0
 		for _, slot in s.slots do
-			if slot.bought then n += 1 end
+			if slot.bought and not slot.preview then n += 1 end
 		end
 		return n
 	elseif stat == "Stands" then
-		return #s.owned
+		local n = 0
+		for _, unit in s.owned do
+			if not unit.preview then n += 1 end
+		end
+		return n
 	elseif stat == "Tier" then
 		return s.level or 1
 	end

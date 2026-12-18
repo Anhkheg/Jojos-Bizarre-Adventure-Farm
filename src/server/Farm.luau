@@ -7,6 +7,8 @@ local Upgrades = require(RS.Shared.Upgrades)
 local Crates = require(script.Parent.Crates)
 local PlayerData = require(script.Parent.PlayerData)
 local QuestService = require(script.Parent.QuestService)
+local Progression = require(RS.Shared.Progression)
+local ProgressionService = require(script.Parent.ProgressionService)
 do -- Configuration self-check: never rebalance, only report.
 	local checks, failed = Atlas.validate(), 0
 	for _, c in checks do
@@ -97,8 +99,10 @@ local function syncStats(s)
 	local nowClock = os.clock()
 	local luckBoost = if nowClock < (s.luckBoostUntil or 0) then (s.luckBoost or 0) else 0
 	local cashBoost = if nowClock < (s.cashBoostUntil or 0) then (s.cashBoost or 0) else 0
-	s.luckMult = Upgrades.luckMultiplier(s.upgrades.Luck or 0) + luckBoost
-	s.cashMult = Upgrades.cashMultiplier(s.upgrades.Cash or 0) + cashBoost
+	-- Passes, Server Luck and the ZA WARUDO window stack on top of upgrades and gifts.
+	local extraLuck, eventCash = ProgressionService.boosts(s)
+	s.luckMult = Upgrades.luckMultiplier(s.upgrades.Luck or 0) + luckBoost + extraLuck
+	s.cashMult = (Upgrades.cashMultiplier(s.upgrades.Cash or 0) + cashBoost) * eventCash
 	s.rollMult = Upgrades.rollMultiplier(s.upgrades.RollSpeed or 0)
 	s.polishMult = Upgrades.polishMultiplier(s.upgrades.PolishSpeed or 0)
 	local walkSpeed = Upgrades.walkSpeed(s.upgrades.WalkSpeed or 0)
@@ -116,6 +120,12 @@ local function syncStats(s)
 	if hum then
 		hum.WalkSpeed = walkSpeed
 	end
+end
+
+-- Highest tier the conveyor may roll. The Studio preview opens every tier for rolling
+-- without touching s.level, so the real unlock (and the quest's Tier step) stays honest.
+local function rollCap(s)
+	return if s.previewTiers then #Atlas.parts else s.level
 end
 
 -- The conveyor displays the selected tier only. No random outcome exists before payment.
@@ -140,7 +150,7 @@ local function setUnit(s, slot, unit, start)
 	if unit.slotIndex and unit.slotIndex > 0 and s.slots[unit.slotIndex] and s.slots[unit.slotIndex] ~= slot then
 		local prevSlot = s.slots[unit.slotIndex]
 		prevSlot.unit = nil
-		for _, k in {"StandId", "Form", "Family", "Variant", "Start", "Skipped"} do
+		for _, k in {"StandId", "Form", "Family", "Variant", "Start", "Skipped", "Level", "Grade", "Trait"} do
 			prevSlot.pad:SetAttribute(k, nil)
 		end
 	end
@@ -152,11 +162,15 @@ local function setUnit(s, slot, unit, start)
 	slot.pad:SetAttribute("Family", unit.family)
 	slot.pad:SetAttribute("Variant", unit.id)
 	slot.pad:SetAttribute("Start", start)
+	slot.pad:SetAttribute("Level", unit.level or 1)
+	slot.pad:SetAttribute("Grade", unit.grade or 1)
+	slot.pad:SetAttribute("Trait", unit.trait or 0)
 	slot.nextBox = start + Atlas.period
 end
 
+-- base x mutation x grade x trait x level (cash boosts apply when the crate is sold).
 local function value(s, unit)
-	return Atlas.rate(unit.family, unit.form)
+	return Progression.unitRate(unit.family, unit.form, unit.level, unit.grade, unit.trait)
 end
 
 local function update(s)
@@ -188,9 +202,9 @@ local function update(s)
 		local station = a[key]
 		local label = step == -1 and "Previous tier" or "Next tier"
 		station[key].ActionText = label
-		station[key].Enabled = not held and s.level > 1
+		station[key].Enabled = not held and rollCap(s) > 1
 		station.Label.Line1.Text = label
-		station.Label.Line2.Text = Atlas.parts[(s.tier-1+step)%s.level+1][1]
+		station.Label.Line2.Text = Atlas.parts[(s.tier-1+step)%rollCap(s)+1][1]
 		station.Face.Factor.Text = step == -1 and "‹" or "›"
 	end
 	a.Upgrade.Upgrade.ActionText = nextTier and ("Unlock "..nextTier[1].." • $"..nextTier.unlock) or "All tiers unlocked"
@@ -217,15 +231,16 @@ local function update(s)
 			label.Line1.TextColor3 = Color3.fromHex(Atlas.forms[unit.form][2])
 			label.Line2.Text = family[3][unit.id][1]
 			label.Line2.TextColor3 = Color3.new(1,1,1)
-			label.Line3.Text = family[1] .. "  •  Lv. 1"
-			label.Line4.Text = "×" .. Atlas.forms[unit.form][3] .. " Cash"
+			label.Line3.Text = family[1] .. "  •  Lv. " .. (unit.level or 1)
+			label.Line4.Text = "Grade " .. Progression.Grades[unit.grade or 1].id .. "  •  $" .. string.format("%.2f", value(s, unit)) .. "/s"
 		end
 		label.Line3.Visible = unit ~= nil
 		label.Line4.Visible = unit ~= nil
 		label.Enabled = not unit or t >= slot.nextBox - Atlas.period
 	end
 	s.owner:SetAttribute("FarmIncome", rate)
-	s.owner:SetAttribute("UnlockedTier", s.level)
+	s.owner:SetAttribute("UnlockedTier", rollCap(s))
+	s.owner:SetAttribute("MarketLevel", s.level)
 	s.owner:SetAttribute("RollTier", s.tier)
 	a.Rate.Face.Amount.Text = string.format("$%.2f/s", rate)
 end
@@ -254,6 +269,9 @@ local function equip(s)
 end
 
 local function addOwned(s, unit)
+	unit.level = math.clamp(unit.level or 1, 1, Progression.MAX_LEVEL)
+	unit.grade = math.clamp(unit.grade or 1, 1, #Progression.Grades)
+	unit.trait = math.clamp(unit.trait or 0, 0, #Progression.Traits)
 	table.insert(s.owned,unit)
 	local node = Instance.new("Configuration")
 	node.Name = tostring(#s.owned)
@@ -261,6 +279,9 @@ local function addOwned(s, unit)
 	node:SetAttribute("Variant", unit.id)
 	node:SetAttribute("Form", unit.form)
 	node:SetAttribute("Slot", 0)
+	node:SetAttribute("Level", unit.level)
+	node:SetAttribute("Grade", unit.grade)
+	node:SetAttribute("Trait", unit.trait)
 	node.Parent = s.ownedFolder
 	unit.node = node
 end
@@ -309,7 +330,7 @@ local function activate(s, action, index)
 		setUnit(s, targetSlot, unit, t)
 		tell(s, "Equipped " .. Atlas.parts[unit.family][3][unit.id][1] .. " on Slot " .. targetSlot.index)
 	elseif action == "Roll" or action == "Purchase" then
-		if s.held or t < s.ready or s.tier > s.level then return end
+		if s.held or t < s.ready or s.tier > rollCap(s) then return end
 		local tier = Atlas.parts[s.tier]
 		if not spend(s,tier.roll,"Arrow") then return end
 		local id = rng:NextInteger(1,#tier[3])
@@ -378,7 +399,7 @@ local function activate(s, action, index)
 		end
 	elseif action == "Double" or action == "Quad" then
 		if s.held then return end
-		s.tier = (s.tier-1+(action=="Double" and -1 or 1))%s.level+1
+		s.tier = (s.tier-1+(action=="Double" and -1 or 1))%rollCap(s)+1
 		offer(s)
 	elseif action == "Settings" then
 		remote:FireClient(s.owner, "OpenLab")
@@ -390,8 +411,9 @@ local function activate(s, action, index)
 		for _,slot in s.slots do
 			if slot.unit and slot.nextBox-t <= 4 then gain += math.round(value(s,slot.unit)*Atlas.period) end
 		end
-		if gain <= 199 then tell(s,"Wait for more than $199 of gems in transit") return end
-		if spend(s,199) then
+		local fee = if ProgressionService.ownsPass(s, "SkipTimers") then 0 else 199
+		if gain <= fee then tell(s,"Wait for more than $"..fee.." of gems in transit") return end
+		if fee == 0 or spend(s,fee) then
 			for _,slot in s.slots do
 				if slot.unit and slot.nextBox-t <= 4 then
 					slot.pad:SetAttribute("Skipped",slot.nextBox)
@@ -408,22 +430,25 @@ local function grantStudioPreview(s)
 	if not RunService:IsStudio() or not Atlas.previewInStudio then
 		return
 	end
-	s.level = #Atlas.parts
+	-- Every tier can be rolled, but s.level stays real so unlocking a tier still counts.
+	s.previewTiers = true
 	s.tier = 1
 	for family, tier in Atlas.parts do
 		for id in tier[3] do
 			for form in Atlas.forms do
 				s.book:SetAttribute(Atlas.token(family, id, form), true)
-				addOwned(s, {family = family, id = id, form = form})
+				addOwned(s, {family = family, id = id, form = form, preview = true})
 			end
 		end
 	end
 	-- One working pad lets testers swap any variant straight from Inventory.
+	-- preview flags keep these grants out of Speedwagon's quest steps.
 	local first = s.slots[1]
 	first.bought = true
+	first.preview = true
 	first.pad:SetAttribute("Bought", true)
 	setUnit(s, first, s.owned[1], now())
-	s.owner:SetAttribute("UnlockedTier", s.level)
+	s.owner:SetAttribute("UnlockedTier", #Atlas.parts)
 	s.owner:SetAttribute("RollTier", s.tier)
 end
 
@@ -451,7 +476,7 @@ local function restore(s, d)
 	end
 	local t = now()
 	for _, u in d.owned do
-		local unit = {family = u.family, id = u.id, form = u.form}
+		local unit = {family = u.family, id = u.id, form = u.form, level = u.level, grade = u.grade, trait = u.trait}
 		addOwned(s, unit)
 		local slot = s.slots[u.slot]
 		if slot and slot.bought and not slot.unit then setUnit(s, slot, unit, t) end
@@ -476,13 +501,14 @@ local function restore(s, d)
 	end
 	local earned, away = PlayerData.offlineEarnings(rate, d.seen)
 	s.bank += earned
+	if earned > 0 then ProgressionService.setOffline(s, earned) end
 	if d.raw + d.polished > 0 then task.defer(Crates.restore, s, d.raw, d.polished) end
 	if earned > 0 then
 		s.owner:SetAttribute("OfflineCash", earned)
 		s.owner:SetAttribute("OfflineAway", away)
 		task.delay(4, function()
 			if sessions[s.owner] ~= s then return end
-			tell(s, string.format("Welcome back! Your Stands earned $%d in %s away • Collect it from your crate", earned, duration(away)))
+			tell(s, string.format("Welcome back! Your Stands earned $%d in %s away • Double it in the Store", earned, duration(away)))
 		end)
 	end
 end
@@ -492,6 +518,19 @@ local function persist(s, release)
 		return PlayerData.save(s.owner.UserId, PlayerData.pack(s), release)
 	end
 	return false
+end
+
+ProgressionService.init({
+	sessions = sessions, spend = spend, tell = tell, update = update, syncStats = syncStats,
+	addOwned = addOwned, setUnit = setUnit, value = value, now = now,
+	questRefresh = QuestService.refresh,
+	persist = function(s) task.spawn(persist, s, false) end,
+})
+
+-- Studio-only test hook (nil on live servers) for driving a session from the command bar.
+function Farm.session(player)
+	if RunService:IsStudio() then return sessions[player] end
+	return nil
 end
 
 function Farm.snapshot(player)
@@ -564,6 +603,7 @@ function Farm.attach(player, plot)
 		s.slots[i] = {pad=pad, index=i}
 	end
 	local saved = record and PlayerData.unpack(record)
+	ProgressionService.attach(s, if saved and not saved.fresh then saved.prog else nil)
 	if saved then
 		restore(s, saved)
 	elseif reason == "unavailable" then
@@ -641,9 +681,10 @@ function Farm.detach(player)
 		task.spawn(PlayerData.save, player.UserId, PlayerData.pack(s), true)
 	end
 	Crates.detach(s)
+	ProgressionService.detach(s)
 	for _,conn in s.connections do conn:Disconnect() end
 	for _,slot in s.slots do
-		for _,k in {"StandId","Form","Family","Start","Bought","Variant","Skipped"} do slot.pad:SetAttribute(k,nil) end
+		for _,k in {"StandId","Form","Family","Start","Bought","Variant","Skipped","Level","Grade","Trait"} do slot.pad:SetAttribute(k,nil) end
 		slot.unit = nil
 		slot.bought = false
 		local label = slot.pad.StandAnchor.Label
@@ -659,6 +700,22 @@ function Farm.detach(player)
 	for _,pr in s.station.Parent:GetDescendants() do
 		if pr:IsA("ProximityPrompt") then pr.Enabled=false end
 	end
+end
+
+-- Endless ladder: once all 12 gifts are claimed the ladder restarts from gift 1.
+local function checkLadder(s)
+	for _, reward in Upgrades.Rewards do
+		if not s.claimedRewards[reward.id] then return end
+	end
+	s.claimedRewards = {}
+	s.sessionStart = now()
+	s.owner:SetAttribute("SessionStart", s.sessionStart)
+	for _, reward in Upgrades.Rewards do
+		s.owner:SetAttribute("RewardClaimed_" .. reward.id, nil)
+	end
+	task.delay(3.4, function()
+		if sessions[s.owner] == s then tell(s, "New gift ladder started") end
+	end)
 end
 
 local function grantReward(s, reward)
@@ -716,6 +773,7 @@ remote.OnServerEvent:Connect(function(player, action, index)
 		update(s)
 		tell(s, "CLAIMED Gift #" .. reward.id .. ": " .. reward.title)
 		QuestService.progress(s, "Gift", 1)
+		checkLadder(s)
 	elseif action == "ClaimAllRewards" then
 		local claimed = 0
 		local elapsed = now() - s.sessionStart
@@ -730,6 +788,7 @@ remote.OnServerEvent:Connect(function(player, action, index)
 			update(s)
 			tell(s, string.format("CLAIMED %d Playtime %s!", claimed, claimed == 1 and "Gift" or "Gifts"))
 			QuestService.progress(s, "Gift", claimed)
+			checkLadder(s)
 		else
 			tell(s, "No playtime gifts ready yet")
 		end

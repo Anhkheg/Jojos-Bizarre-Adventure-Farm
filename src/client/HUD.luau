@@ -14,6 +14,7 @@ local Atlas = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Atl
 local Upgrades = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Upgrades"))
 local Quests = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Quests"))
 local Guide = require(script.Parent:WaitForChild("Guide"))
+local Features = require(script.Parent:WaitForChild("Features"))
 local MENU = { "Inventory", "Shop", "Store", "Upgrades", "Rewards", "Quests" }
 local SCROLL_ICON = "rbxassetid://76733867334368"
 local CHECK_ICON = "rbxassetid://128850290702187"
@@ -651,6 +652,10 @@ end
 
 local function wire(gui: ScreenGui)
 	buildExtraUI(gui)
+	-- Rule Book, Streak, Wheel, Lab, Market, Tower and Deals share the MENU sizing.
+	for _, name in Features.build(gui, { stylePanelFrame = stylePanelFrame, hoverBounce = hoverBounce }) do
+		if not table.find(MENU, name) then table.insert(MENU, name) end
+	end
 	tuckTopBarOrnaments(gui)
 	fitLeftMenuLabels(gui)
 	fitToScreen(gui)
@@ -689,6 +694,7 @@ local function wire(gui: ScreenGui)
 			p.Visible = (p == target) and not p.Visible
 		end
 	end
+	Features.wire(openOnly)
 
 	local function wirePreviewButtons(panel: Frame, panelTitle: string)
 		local content = panel:FindFirstChild("Content")
@@ -705,6 +711,8 @@ local function wire(gui: ScreenGui)
 				local itemLabel = card:FindFirstChild("ItemName")
 				local itemName = if itemLabel and itemLabel:IsA("TextLabel") then itemLabel.Text else card.Name
 				previewBtn.Activated:Connect(function()
+					-- Robux items open a preview, then Roblox's prompt.
+					if Features.previewByName(itemName) then return end
 					local priceText = if previewBtn:IsA("TextButton") then previewBtn.Text else ""
 					print(string.format("[%s] Preview only: %s (%s) - purchases coming soon", panelTitle, itemName, priceText))
 					if footer then
