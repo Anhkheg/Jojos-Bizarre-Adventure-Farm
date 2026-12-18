@@ -444,7 +444,14 @@ local function buildWheel()
 		holder.Size = UDim2.fromScale(1, 1)
 		holder.Rotation = (i - 0.5) * 45
 		holder.Parent = spinner
-		local t = label(holder, "Name", "", 12, Config.Palette.OffWhite, UDim2.new(0.5, -46, 0, 22), UDim2.fromOffset(92, 16), Enum.TextXAlignment.Center)
+		local t = label(holder, "Name", "", 12, Config.Palette.OffWhite, UDim2.new(0.5, -36, 0, 16), UDim2.fromOffset(72, 30), Enum.TextXAlignment.Center)
+		t.TextTruncate = Enum.TextTruncate.None
+		t.TextWrapped = true
+		t.TextScaled = true
+		local limit = Instance.new("UITextSizeConstraint")
+		limit.MaxTextSize = 12
+		limit.MinTextSize = 1
+		limit.Parent = t
 		segs[i] = t
 	end
 	-- Spoke frames rotate about their own centre, so place them on a centred holder too.

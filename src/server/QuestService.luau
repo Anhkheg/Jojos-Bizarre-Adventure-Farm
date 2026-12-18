@@ -110,7 +110,12 @@ end
 function QuestService.pack(s)
 	local q = s.quest
 	if not q then return nil end
-	return { rule = q.rule, p = table.clone(q.p), auto = q.auto }
+	-- Objectives can finish out of order. Keep a dense array through serialization.
+	local progress = table.create(Quests.MAX_STEPS, 0)
+	for i = 1, Quests.MAX_STEPS do
+		progress[i] = q.p[i] or 0
+	end
+	return { rule = q.rule, p = progress, auto = q.auto }
 end
 
 -- DataStore value -> validated table (or nil).
@@ -121,7 +126,7 @@ function QuestService.unpack(raw)
 	local out = { rule = math.clamp(math.floor(rule), 1, #Quests.Rules + 1), p = {}, auto = raw.auto == true }
 	local current = Quests.Rules[out.rule]
 	for i = 1, Quests.MAX_STEPS do
-		local v = type(raw.p) == "table" and tonumber(raw.p[i]) or 0
+		local v = type(raw.p) == "table" and tonumber(raw.p[i] or raw.p[tostring(i)]) or 0
 		if not v or v ~= v or v < 0 then v = 0 end
 		local goal = current and current.steps[i] and current.steps[i].goal or 0
 		out.p[i] = math.min(math.floor(v), goal)
