@@ -67,8 +67,22 @@ function Mutation.pick(ticket)
 	error("Unmapped ticket")
 end
 
-function Mutation.roll(rng)
-	return Mutation.pick(rng:NextInteger(1, total))
+function Mutation.roll(rng, luckMult: number?)
+	local best = Mutation.pick(rng:NextInteger(1, total))
+	local mult = luckMult or 1
+	if mult > 1 then
+		local extra = math.floor(mult - 1)
+		if rng:NextNumber() < ((mult - 1) - extra) then
+			extra += 1
+		end
+		for _ = 1, extra do
+			local candidate = Mutation.pick(rng:NextInteger(1, total))
+			if candidate > best then
+				best = candidate
+			end
+		end
+	end
+	return best
 end
 
 function Mutation.atLeastOne(index, rolls)
