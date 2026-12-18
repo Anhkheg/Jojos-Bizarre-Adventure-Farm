@@ -41,6 +41,12 @@ local function label(parent: Instance, name: string, text: string, size: number,
 	l.TextXAlignment = align or Enum.TextXAlignment.Left
 	l.TextTruncate = Enum.TextTruncate.AtEnd
 	l.Text = text
+	if name == "Pity" or name == "StandName" then
+		l.TextScaled = true
+		local limit = Instance.new("UITextSizeConstraint")
+		limit.MaxTextSize = size
+		limit.Parent = l
+	end
 	l.Parent = parent
 	return l
 end
@@ -334,6 +340,13 @@ end
 
 -- Daily streak ---------------------------------------------------------------------
 local function buildStreak()
+	local rewards = gui:FindFirstChild("RewardsPanel")
+	local header = rewards and rewards:FindFirstChild("Header")
+	if header then
+		local daily = button(header, "DailyButton", "DAILY", Config.Palette.Lavender,
+			UDim2.new(1, -256, 0.5, -16), UDim2.fromOffset(86, 32), 15)
+		daily.Activated:Connect(function() show("Streak") end)
+	end
 	local panel, _, content = newPanel("Streak", "DAILY STREAK", "Log in every day • missing a day restarts at Day 1", 300)
 	content.ScrollingEnabled = false
 	content.AutomaticCanvasSize = Enum.AutomaticSize.None
@@ -832,6 +845,17 @@ local function buildMarket()
 end
 
 -- DIO's Tower -------------------------------------------------------------------------
+local function isModal(child)
+	return child:IsA("Frame") and (child.Name:sub(-5) == "Panel" or child.Name == "PurchasePreview" or child.Name == "ZaWarudoOverlay")
+end
+
+local function menuOpen()
+	for _, child in gui:GetChildren() do
+		if isModal(child) and child.Visible then return true end
+	end
+	return false
+end
+
 local function buildTower()
 	local panel, header, content = newPanel("Tower", "DIO'S TOWER", "Your best 4 slotted Stands fight • rewards grow with your income", 400)
 	;(header:FindFirstChild("Title") :: TextLabel).Size = UDim2.fromOffset(200, 36)
@@ -932,7 +956,7 @@ local function buildTower()
 		autoB.Text = if on then "AUTO: ON" else "AUTO: OFF"
 		autoB.BackgroundColor3 = if on then Config.Palette.Lime else Config.Palette.Lavender
 		quit.Visible = st == "fighting" or st == "paused"
-		chip.Visible = not panel.Visible and (st == "fighting" or st == "paused")
+		chip.Visible = (st == "fighting" or st == "paused") and not menuOpen()
 		chip.Text = "DIO'S TOWER  •  FLOOR " .. floor
 		if st == "fighting" then log.Text = "Fighting floor " .. floor .. "..." end
 	end
@@ -977,7 +1001,11 @@ local function buildTower()
 	for _, a in { "TowerState", "TowerFloor", "TowerEnemy", "TowerTeam", "TowerAuto", "TowerBest" } do
 		player:GetAttributeChangedSignal(a):Connect(refresh)
 	end
-	panel:GetPropertyChangedSignal("Visible"):Connect(refresh)
+	local function watchModal(child)
+		if isModal(child) then child:GetPropertyChangedSignal("Visible"):Connect(refresh) end
+	end
+	for _, child in gui:GetChildren() do watchModal(child) end
+	gui.ChildAdded:Connect(watchModal)
 	watchPads(refresh)
 	refresh()
 	return panel
@@ -1024,13 +1052,13 @@ local function buildLevelSigns()
 			-- Billboard-local rectangles can be zero or overlap unrelated world signs.
 			local sign = Instance.new("ScreenGui")
 			sign.Name = "LevelSign" .. i
-			sign.ScreenInsets = Enum.ScreenInsets.None
-			sign.DisplayOrder = gui.DisplayOrder - 1
+			sign.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
+			sign.DisplayOrder = gui.DisplayOrder + 1
 			sign.ResetOnSpawn = false
 			sign.Enabled = false
 			local card = box(sign, "Card", UDim2.fromOffset(0, 0), UDim2.fromOffset(196, 76), Config.UI.Panel, Config.UI.Frame)
 			card.AnchorPoint = Vector2.new(0.5, 0.5)
-			local info = label(card, "Info", "", 14, Config.UI.Text, UDim2.fromOffset(8, 4), UDim2.fromOffset(180, 22), Enum.TextXAlignment.Center)
+			local info = label(card, "Info", "", 14, Config.UI.Text, UDim2.fromOffset(8, 4), UDim2.new(1, -16, 0, 22), Enum.TextXAlignment.Center)
 			info.TextScaled = true
 			local limit = Instance.new("UITextSizeConstraint")
 			limit.MaxTextSize = 15
@@ -1038,7 +1066,7 @@ local function buildLevelSigns()
 			local buttons = {}
 			for k, spec in { { "x1", 1 }, { "x10", 10 }, { "MAX", "max" } } do
 				local b = button(card, "Level" .. spec[1], spec[1], if spec[1] == "MAX" then Config.Palette.GoldBright else Config.Palette.Lime,
-					UDim2.fromOffset(8 + (k - 1) * 62, 30), UDim2.fromOffset(56, 38), 15)
+					UDim2.new((k - 1)/3, 8 - (k - 1)*10/3, 0, 30), UDim2.new(1/3, -28/3, 0, 38), 15)
 				b.Activated:Connect(function()
 					if sign.Enabled and b.Interactable then remote:FireServer("LevelUp", i, spec[2]) end
 				end)
@@ -1104,7 +1132,42 @@ local function buildLevelSigns()
 					position = UDim2.fromOffset(math.round(point.X), math.round(point.Y))
 				end
 			end
-			if best and position then best.card.Position = position end
+			if best and position then
+				-- Compare in viewport coordinates; the HUD respects the top inset.
+				local inset = game:GetService("GuiService"):GetGuiInset()
+				local x, y = position.X.Offset, position.Y.Offset
+				local function clear(px, py)
+					if px < 104 or px > size.X-104 or py < 44+inset.Y or py > size.Y-44 then return false end
+					for _, name in {"TimeStopChip","TowerChip","TopBar","QuestTracker","CashDisplay","MultiplierDisplay","LeftMenu","ToastBanner"} do
+						local item = gui:FindFirstChild(name)
+						if not item or not item.Visible then continue end
+						local a = item.AbsolutePosition + inset
+						local b = a + item.AbsoluteSize
+						if px+102 > a.X and px-102 < b.X and py+42 > a.Y and py-42 < b.Y then return false end
+					end
+					return true
+				end
+				-- Keep all three touch targets away from the dynamic thumbstick.
+				-- Do not jump between targets when a purchase toast appears.
+				local landscape = gui.AbsoluteSize.Y < 460 and size.X > size.Y
+				local width = landscape and math.min(346, math.floor(size.X * 0.47)) or 196
+				if best.card.Size.X.Offset ~= width then best.card.Size = UDim2.fromOffset(width,76) end
+				if landscape then
+					x = math.round(size.X * 0.48)
+					y = inset.Y + math.min(150, math.round(gui.AbsoluteSize.Y * 0.46))
+				elseif not clear(x,y) then
+					local found = false
+					for _, dy in {-48,48,-88,88,-128,128} do
+						if clear(x,y+dy) then y += dy found = true break end
+					end
+					if not found then
+						for _, px in {size.X*0.5, size.X*0.32, size.X*0.68} do
+							if clear(px,size.Y*0.48) then x,y = px,size.Y*0.48 break end
+						end
+					end
+				end
+				best.card.Position = UDim2.fromOffset(x,y)
+			end
 			selectSign(best)
 		end)
 		gui.Destroying:Connect(function()
@@ -1207,7 +1270,7 @@ local function buildEvents()
 				tint.Enabled = false
 			end
 			local windowOpen = active and t >= start + P.Events.cinematic
-			chip.Visible = windowOpen
+			chip.Visible = windowOpen and not menuOpen()
 			if windowOpen then chip.Text = "TIME STOPPED  •  2x CASH  •  " .. clock(untilAt - t) end
 			task.wait(0.25)
 		end

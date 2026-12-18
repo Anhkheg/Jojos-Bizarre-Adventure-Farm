@@ -56,7 +56,7 @@ function ProgressionService.unpack(raw)
 	if type(raw.market) == "table" then
 		out.market.rot = count(raw.market.rot)
 		if type(raw.market.bought) == "table" then
-			for i = 1, 3 do out.market.bought[i] = raw.market.bought[i] == true end
+			for i = 1, 3 do out.market.bought[i] = raw.market.bought[i] == true or raw.market.bought[tostring(i)] == true end
 		end
 	end
 	if type(raw.tower) == "table" then out.tower.best = count(raw.tower.best, 1e5) end
@@ -75,7 +75,10 @@ function ProgressionService.pack(s)
 		items = table.clone(p.items),
 		pity = { Grade = table.clone(p.pity.Grade), Trait = table.clone(p.pity.Trait) },
 		streak = table.clone(p.streak),
-		market = { rot = p.market.rot, bought = table.clone(p.market.bought) },
+		-- Keep all three indices dense, including when only offer 3 sold.
+		market = { rot = p.market.rot, bought = {
+			p.market.bought[1] == true, p.market.bought[2] == true, p.market.bought[3] == true,
+		} },
 		tower = { best = p.tower.best },
 		receipts = table.clone(p.receipts),
 	}

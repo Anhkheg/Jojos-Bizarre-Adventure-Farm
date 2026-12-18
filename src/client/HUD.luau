@@ -69,6 +69,18 @@ local function fitToScreen(gui: ScreenGui)
 			multDisplay.Position = touch and UDim2.new(0.5, 0, 1, -64) or UDim2.new(1, -16, 1, -72)
 			multDisplay.AnchorPoint = Vector2.new(touch and 0.5 or 1, 1)
 		end
+		local toast = gui:FindFirstChild("ToastBanner")
+		if toast then
+			local short = size.Y < 460
+			toast.Position = UDim2.new(0.5, 0, 0, short and math.ceil(gui.TopBar.AbsoluteSize.Y + 15) or 74)
+			toast.Size = UDim2.fromOffset(math.min(440, size.X * 0.39), short and 30 or 38)
+			toast.Message.TextScaled = true
+			if not toast.Message:FindFirstChildOfClass("UITextSizeConstraint") then
+				local limit = Instance.new("UITextSizeConstraint")
+				limit.MaxTextSize = 16
+				limit.Parent = toast.Message
+			end
+		end
 		local menuOpen = false
 		for _, name in MENU do
 			local panel = gui:FindFirstChild(name .. "Panel") :: Frame?
@@ -92,6 +104,9 @@ local function fitToScreen(gui: ScreenGui)
 				trackFit.Scale = math.min(1, size.X / 900, size.Y / 560)
 			end
 			-- The tracker sits top-right; hide it only where an open panel would cover it.
+			local bar = gui.TopBar
+			local crowded = size.X - tracker.AbsoluteSize.X - 24 < (size.X + bar.AbsoluteSize.X) / 2
+			tracker.Position = UDim2.new(1, -16, 0, crowded and math.ceil(bar.AbsoluteSize.Y + 14) or 16)
 			tracker.Visible = not menuOpen or size.X >= 1280
 		end
 	end
@@ -564,6 +579,10 @@ local function buildExtraUI(gui: ScreenGui)
 			check.Parent = box
 			label(row, "Label", "", 15, Config.Palette.OffWhite, UDim.new(0, 48), UDim.new(0, 6), UDim.new(1, -128), UDim.new(0, 22))
 			local count = label(row, "Count", "", 15, Config.UI.Text, UDim.new(1, -78), UDim.new(0, 6), UDim.new(0, 68), UDim.new(0, 22))
+			count.TextScaled = true
+			local cap = Instance.new("UITextSizeConstraint")
+			cap.MaxTextSize = 15
+			cap.Parent = count
 			count.TextXAlignment = Enum.TextXAlignment.Right
 			bar(row, 48, 34, 58)
 		end
