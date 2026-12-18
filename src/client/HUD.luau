@@ -280,10 +280,13 @@ local function tuckTopBarOrnaments(gui: ScreenGui)
 		if not ornaments then
 			continue
 		end
+		-- One star per side, kept fully inside the button face (left first, then right).
+		local starIndex = 0
 		for _, child in ornaments:GetChildren() do
 			if child.Name == "Star" and child:IsA("TextLabel") then
+				starIndex += 1
 				child.AnchorPoint = Vector2.new(0.5, 0.5)
-				child.Position = UDim2.new(0, 14, 0.5, 0)
+				child.Position = if starIndex % 2 == 1 then UDim2.new(0, 14, 0.5, 0) else UDim2.new(1, -14, 0.5, 0)
 				child.Size = UDim2.fromOffset(16, 18)
 				child.TextSize = 16
 				child.TextTruncate = Enum.TextTruncate.None
