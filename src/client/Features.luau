@@ -1274,8 +1274,19 @@ end
 -- One login popup at most: Speedwagon greets brand-new players (HUD, at 3 s); everyone
 -- else sees the daily streak if today's reward is unclaimed.
 local function loginPopup()
+	-- Remember even a welcome panel dismissed before the streak timer fires.
+	local quests = gui:FindFirstChild("QuestsPanel")
+	local greeted = false
+	local watch
+	if quests and quests:IsA("Frame") then
+		greeted = quests.Visible
+		watch = quests:GetPropertyChangedSignal("Visible"):Connect(function()
+			if quests.Visible then greeted = true end
+		end)
+	end
 	task.delay(4.5, function()
-		if attr("StreakClaimed", true) then return end
+		if watch then watch:Disconnect() end
+		if greeted or not gui.Parent or attr("StreakClaimed", true) then return end
 		for _, child in gui:GetChildren() do
 			if child:IsA("Frame") and string.sub(child.Name, -5) == "Panel" and child.Visible then return end
 		end
