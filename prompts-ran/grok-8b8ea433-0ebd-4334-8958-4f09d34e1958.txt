@@ -1,0 +1,65 @@
+You are Grok, troubleshooting one failed Roblox turn.
+The user decides what you do. Do that, and only that.
+Do not start a new game feature. Do not start another Rojo server. Do not close Studio.
+
+The error:
+authentication failed or timed out The work so far was committed and pushed so the next pull does not clash.
+
+The prompt that failed:
+Jujutsu Farm playtest notes → ideas for JJBA Farm
+Started 2026-12-17, ~2:37 PM. Account already had progress ($576.75M cash, 8/1260 Index). Notes are added as I play. Each section ends with "For JJBA Farm" ideas.
+
+0. Your project today (from reading src/)
+What exists:
+
+6 plots, 10 Stand pads each, conveyor "arrow station" rolls a Stand of the chosen tier + a random mutation.
+7 tiers (Common → top), 60 Stands, 11 forms (Normal + 10 mutations) = 660 Index entries.
+Income per second → banked in 10s batches → pick up a crate → optional Hamon Polish (+30%) → sell to Zia.
+Index UI, Mutation Lab (odds/stats), Equip Best, Skip timers ($199), plaza leaderboard (top 5 cash).
+Gaps found in the code:
+
+No saving. No DataStore anywhere. Cash, Stands, slots and tier unlocks all reset on leave (Farm.detach wipes everything). This is the #1 thing to fix before anything else.
+No monetization hooks. No MarketplaceService, no game passes or dev products.
+Docs drift. StandDesign.md says 56 Stands / 6 tiers / 40 mutations + fusions. The code has 60 / 7 / 10 and no fusion. The Mutation Lab only shows stats now.
+Leaderboard is server-only (current players' cash), not global.
+Slot labels always say "Lv. 1". There is no Stand leveling yet.
+Starter is $500 with a "keep money for first slot" rule. That's good protection for new players.
+1. Index (Jujutsu Farm)
+Title shows "8/1260 Sorcerers Collected".
+Left column: 20 "Cubes" (sets) such as Cursed Child, Jujutsu First Years, Cursed Womb, Mahito's Experiments, Kyoto Goodwill, Death Paintings, Hidden Inventory… Each shows progress (e.g. 2/60).
+Middle: the units in that cube. Locked units are a black silhouette with a padlock and their drop chance (3%, 12%, 23%…).
+Header per cube: "1/5 collected" + a progress bar.
+Right column: 12 variant filters: Normal, Cursed, Black Flash, Special Grade, Electric, Jackpot, Heavenly Restricted, Star, Pure Love, Ten Shadows, Malevolent, Honored One. Each is themed to the anime.
+Bottom: "Finish a set for +2% Cash! Current bonus x1.00" and a Claim All button.
+For JJBA Farm:
+
+Show the drop % on locked silhouettes. It makes players want to chase a specific one.
+Rename mutations to JoJo themes instead of generic ones: e.g. Requiem, Over Heaven, Golden Wind, Hamon, Vampire, Stone Ocean, Steel Ball (Spin), Bites the Dust, Za Warudo (time-stop grey), Menacing ゴゴゴ.
+Set completion bonus (+2% cash per finished set) and a Claim All button give a permanent reason to fill the Index.
+Group sets by Part (Part 3 Stardust, Part 4 Diamond, Part 5 Golden Wind…) the way they group by arc.
+2. Upgrades
+Five upgrade tracks. Each can be paid with cash or Robux:
+
+Upgrade	Max Lv	First cost	Effect
+Base Expansion	19	$1M → $5M → $20M	+1 slot per level
+Luck Boost	22	$50K → … → $1M by Lv2	+0.1 luck per level (HUD shows Luck 1.20x live)
+Cursed Energy Cash Boost	30	$10K	+% crate sell cash
+Open Time Boost	13	$30K	−% cube opening time
+Walk Speed	16	$40K	+speed
+Toasts pop at the top ("UPGRADED Base Expansion Lv. 1").
+Costs climb steeply (Base Expansion ~4–5x per level).
+The HUD always shows the "Luck: 1.20x" and "Cash: 1.00x" multipliers.
+For JJBA Farm:
+
+Add an Upgrades panel: Pad slots (you have 10 fixed slot prices → turn into an upgrade), Luck, Crate value (rename "Hamon Efficiency"), Roll speed, Walk speed.
+Always show the Luck / Cash multipliers on the HUD.
+Every upgrade gets a cash price and an optional Robux price (dev product).
+3. Shop
+Limited banner "Santa's Sorcerers" with a countdown (13h left). 7 Christmas versions of units with their own rates and odds (39%, 24%, 18%, 11%, 6.5%, 1%, 0.5%).
+Pity bars on the two rarest (0/100, 0/200 opens).
+Robux cube packs: 1 / 3 / 10 / 50 cubes (69 / 175 / 549 / 2399 R$), with gift buttons.
+"BOOST Server Luck! x1 → x2". One player pays and the whole server gets luck.
+Bundles: Starter Pack (one-time, 26 R$: Hidden Inventory cube, 20 Ranking Fingers, 2 Luck potions, Cash potion, $150K), Restless Fortune Pack (Luck
+
+What the user wants:
+4/0Abco6UmPF7aWzJjH33eqrgFPwLSNdNkRvkX04j3CAtSL9jchMfX65lbr3HlhXeM46Xgiww use this for sign in
