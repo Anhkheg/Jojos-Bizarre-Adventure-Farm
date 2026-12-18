@@ -7,6 +7,10 @@ local function boosted(raw)
 	return math.round(raw * (100 + Atlas.polishPercent) / 100)
 end
 
+local function sellValue(s, raw, polished)
+	return math.round((raw + boosted(polished)) * (s.cashMult or 1))
+end
+
 local function resize(a, amount)
 	if a:GetAttribute("StoredCash") == amount then return end
 	local crate = a.CollectionCrate
@@ -50,7 +54,7 @@ local function equip(s)
 	local tool = Instance.new("Tool")
 	tool.RequiresHandle = false
 	tool.CanBeDropped = false
-	tool.Name = "Crate $" .. (s.raw + boosted(s.polished))
+	tool.Name = "Crate $" .. sellValue(s, s.raw, s.polished)
 	tool.ToolTip = s.raw > 0 and "Polish for +30% or sell to Zia" or "Polished • Sell to Zia"
 	tool:SetAttribute("FarmCrate", true)
 	tool:SetAttribute("Polished", s.raw == 0)
@@ -72,8 +76,8 @@ function Crates.refresh(s)
 	local a = s.station
 	local amount = math.floor(s.bank)
 	resize(a, amount)
-	local current = boosted(s.polished) + s.raw
-	local quote = boosted(s.polished + s.raw)
+	local current = sellValue(s, s.raw, s.polished)
+	local quote = sellValue(s, 0, s.polished + s.raw)
 	local panel = a.HamonPolisher.Quote.Face
 	panel.Before.Text = "$" .. current
 	panel.After.Text = "$" .. quote
@@ -102,7 +106,7 @@ function Crates.use(s, action, tell)
 	elseif s.raw + s.polished == 0 then
 		tell(s, "Take a crate from your collection box first")
 	elseif action == "Sell" then
-		local cash = s.raw + boosted(s.polished)
+		local cash = sellValue(s, s.raw, s.polished)
 		s.raw, s.polished = 0, 0
 		removeTool(s)
 		s.cash.Value += cash
@@ -116,14 +120,14 @@ function Crates.use(s, action, tell)
 		removeTool(s)
 		local a = s.station
 		a:SetAttribute("PolishStarted", workspace:GetServerTimeNow())
-		task.delay(Atlas.polishTime, function()
+		task.delay(Atlas.polishTime * (s.polishMult or 1), function()
 			if s.closed then return end
 			s.polished += s.raw
 			s.raw, s.busy = 0, false
 			a:SetAttribute("PolishStarted", nil)
 			equip(s)
 			Crates.refresh(s)
-			tell(s, "Polished +30% • Sell to Zia for $" .. boosted(s.polished))
+			tell(s, "Polished +30% • Sell to Zia for $" .. sellValue(s, 0, s.polished))
 		end)
 	end
 end

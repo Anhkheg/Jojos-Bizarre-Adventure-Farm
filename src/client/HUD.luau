@@ -11,7 +11,8 @@ local HUD = {}
 
 local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
 local Atlas = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Atlas"))
-local MENU = { "Inventory", "Shop", "Store" }
+local Upgrades = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Upgrades"))
+local MENU = { "Inventory", "Shop", "Store", "Upgrades", "Rewards" }
 
 local function hoverBounce(button: GuiButton)
 	local scale = Instance.new("UIScale")
@@ -40,33 +41,348 @@ local function fitToScreen(gui: ScreenGui)
 		local touch = UserInputService.PreferredInput == Enum.PreferredInput.Touch
 		local compact = size.Y < 470
 		gui.TopBar.Fit.Scale = math.min(0.76, (size.X - 32) / 920, size.Y / 620)
-		gui.LeftMenu.Fit.Scale = math.min(0.78, size.Y / 700, size.X / 620)
-		gui.LeftMenu.Position = UDim2.new(0, 12, touch and 0.42 or 0.5, 0)
+		gui.LeftMenu.Fit.Scale = math.min(0.66, size.Y / 780, size.X / 620)
+		gui.LeftMenu.Position = UDim2.new(0, 12, touch and 0.44 or 0.5, 0)
 		gui.CashDisplay.Fit.Scale = math.min(1, size.X / 510, size.Y / 420)
 		gui.CashDisplay.Position = touch and UDim2.new(0.5, 0, 1, -8) or UDim2.new(1, -16, 1, -16)
 		gui.CashDisplay.AnchorPoint = Vector2.new(touch and 0.5 or 1, 1)
+		local multDisplay = gui:FindFirstChild("MultiplierDisplay") :: Frame?
+		if multDisplay then
+			local multFit = multDisplay:FindFirstChild("Fit") :: UIScale?
+			if multFit then
+				multFit.Scale = gui.CashDisplay.Fit.Scale
+			end
+			multDisplay.Position = touch and UDim2.new(0.5, 0, 1, -64) or UDim2.new(1, -16, 1, -72)
+			multDisplay.AnchorPoint = Vector2.new(touch and 0.5 or 1, 1)
+		end
 		local menuOpen = false
 		for _, name in MENU do
-			local panel = gui[name .. "Panel"]
-			menuOpen = menuOpen or panel.Visible
-			panel.Fit.Scale = math.min(1, (size.X - 28) / 600, size.Y / 360)
-			panel.Position = UDim2.fromScale(0.5, compact and 0.5 or 0.52)
+			local panel = gui:FindFirstChild(name .. "Panel") :: Frame?
+			if panel then
+				menuOpen = menuOpen or panel.Visible
+				panel.Fit.Scale = math.min(1, (size.X - 28) / 600, size.Y / 380)
+				panel.Position = UDim2.fromScale(0.5, compact and 0.5 or 0.52)
+			end
 		end
 		-- Keep controls out from under an open panel on smaller screens.
 		gui.TopBar.Visible = not (menuOpen and compact)
 		gui.LeftMenu.Visible = not (menuOpen and size.X < 830)
 		gui.CashDisplay.Visible = not (menuOpen and compact)
+		if multDisplay then
+			multDisplay.Visible = not (menuOpen and compact)
+		end
 	end
 
 	for _, name in MENU do
-		gui[name .. "Panel"]:GetPropertyChangedSignal("Visible"):Connect(fit)
+		local panel = gui:FindFirstChild(name .. "Panel")
+		if panel then
+			panel:GetPropertyChangedSignal("Visible"):Connect(fit)
+		end
 	end
 	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
 	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(fit)
 	fit()
 end
 
+local function stylePanelFrame(panel: Frame, titleText: string, footerText: string, height: number)
+	panel.AnchorPoint = Vector2.new(0.5, 0.5)
+	panel.Position = UDim2.fromScale(0.5, 0.52)
+	panel.Size = UDim2.fromOffset(600, height)
+	panel.BackgroundColor3 = Config.UI.Panel
+	panel.BorderSizePixel = 0
+	panel.ZIndex = 10
+	panel.Visible = false
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 16)
+	corner.Parent = panel
+
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = Config.UI.Frame
+	stroke.Thickness = 3
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	stroke.Parent = panel
+
+	local fit = Instance.new("UIScale")
+	fit.Name = "Fit"
+	fit.Parent = panel
+
+	local header = Instance.new("Frame")
+	header.Name = "Header"
+	header.Size = UDim2.new(1, 0, 0, 52)
+	header.BackgroundColor3 = Config.Palette.RoyalViolet:Lerp(Config.Palette.InkDeep, 0.45)
+	header.BorderSizePixel = 0
+	header.Parent = panel
+
+	local hCorner = Instance.new("UICorner")
+	hCorner.CornerRadius = UDim.new(0, 16)
+	hCorner.Parent = header
+
+	local title = Instance.new("TextLabel")
+	title.Name = "Title"
+	title.BackgroundTransparency = 1
+	title.Position = UDim2.fromOffset(20, 8)
+	title.Size = UDim2.fromOffset(320, 36)
+	title.Font = Enum.Font.FredokaOne
+	title.TextSize = 24
+	title.TextXAlignment = Enum.TextXAlignment.Left
+	title.TextColor3 = Config.UI.Text
+	title.Text = titleText
+	title.Parent = header
+	local tStroke = Instance.new("UIStroke")
+	tStroke.Color = Config.UI.TextStroke
+	tStroke.Thickness = 2
+	tStroke.Parent = title
+
+	local close = Instance.new("TextButton")
+	close.Name = "CloseButton"
+	close.AnchorPoint = Vector2.new(1, 0.5)
+	close.Position = UDim2.new(1, -12, 0.5, 0)
+	close.Size = UDim2.fromOffset(34, 34)
+	close.BackgroundColor3 = Config.Palette.Crimson
+	close.Font = Enum.Font.FredokaOne
+	close.TextSize = 20
+	close.TextColor3 = Config.Palette.OffWhite
+	close.Text = "X"
+	close.Parent = header
+	local cCorner = Instance.new("UICorner")
+	cCorner.CornerRadius = UDim.new(0, 10)
+	cCorner.Parent = close
+	local cStroke = Instance.new("UIStroke")
+	cStroke.Color = Config.UI.Frame
+	cStroke.Thickness = 2
+	cStroke.Parent = close
+
+	local content = Instance.new("ScrollingFrame")
+	content.Name = "Content"
+	content.Position = UDim2.fromOffset(16, 62)
+	content.Size = UDim2.new(1, -32, 1, -96)
+	content.BackgroundTransparency = 1
+	content.BorderSizePixel = 0
+	content.ScrollBarThickness = 6
+	content.ScrollBarImageColor3 = Config.UI.Frame
+	content.CanvasSize = UDim2.new(0, 0, 0, 0)
+	content.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	content.Parent = panel
+
+	local footer = Instance.new("TextLabel")
+	footer.Name = "Footer"
+	footer.BackgroundTransparency = 1
+	footer.AnchorPoint = Vector2.new(0.5, 1)
+	footer.Position = UDim2.new(0.5, 0, 1, -8)
+	footer.Size = UDim2.new(1, -32, 0, 20)
+	footer.Font = Enum.Font.FredokaOne
+	footer.TextSize = 14
+	footer.TextColor3 = Config.Palette.Lavender
+	footer.Text = footerText
+	footer.Parent = panel
+
+	return header, content, footer
+end
+
+local function ensureLeftButton(menu: Frame, name: string, label: string, iconId: string, bgColor: Color3, order: number)
+	local existing = menu:FindFirstChild(name .. "Button")
+	if existing and existing:IsA("TextButton") then
+		return existing
+	end
+	local btn = Instance.new("TextButton")
+	btn.Name = name .. "Button"
+	btn.LayoutOrder = order
+	btn.Size = UDim2.fromOffset(92, 92)
+	btn.BackgroundColor3 = bgColor
+	btn.BorderSizePixel = 0
+	btn.Text = ""
+	btn.AutoButtonColor = true
+	btn.Parent = menu
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 16)
+	corner.Parent = btn
+
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = Config.UI.Frame
+	stroke.Thickness = 3
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	stroke.Parent = btn
+
+	local grad = Instance.new("UIGradient")
+	grad.Rotation = 90
+	grad.Color = ColorSequence.new(bgColor:Lerp(Color3.new(1, 1, 1), 0.16), bgColor:Lerp(Config.Palette.Ink, 0.35))
+	grad.Parent = btn
+
+	local icon = Instance.new("ImageLabel")
+	icon.Name = "Icon"
+	icon.BackgroundTransparency = 1
+	icon.AnchorPoint = Vector2.new(0.5, 0)
+	icon.Position = UDim2.new(0.5, 0, 0, 10)
+	icon.Size = UDim2.fromOffset(44, 44)
+	icon.Image = iconId
+	icon.ScaleType = Enum.ScaleType.Fit
+	icon.Parent = btn
+
+	local title = Instance.new("TextLabel")
+	title.Name = "Title"
+	title.BackgroundTransparency = 1
+	title.AnchorPoint = Vector2.new(0.5, 1)
+	title.Position = UDim2.new(0.5, 0, 1, -8)
+	title.Size = UDim2.new(1, -8, 0, 22)
+	title.Font = Enum.Font.FredokaOne
+	title.TextSize = 15
+	title.TextColor3 = Config.Palette.OffWhite
+	title.Text = label
+	title.Parent = btn
+	local tStroke = Instance.new("UIStroke")
+	tStroke.Color = Config.UI.TextStroke
+	tStroke.Thickness = 2
+	tStroke.Parent = title
+
+	return btn
+end
+
+local function buildExtraUI(gui: ScreenGui)
+	local leftMenu = gui:WaitForChild("LeftMenu") :: Frame
+	local upgradesBtn = ensureLeftButton(leftMenu, "Upgrades", "Upgrades", "rbxassetid://124300905660565", Color3.fromHex("1E5F8A"), 5)
+	local rewardsBtn = ensureLeftButton(leftMenu, "Rewards", "Rewards", "rbxassetid://122416766679510", Color3.fromHex("8A1E68"), 6)
+
+	local badge = rewardsBtn:FindFirstChild("ReadyBadge") :: TextLabel?
+	if not badge then
+		badge = Instance.new("TextLabel")
+		badge.Name = "ReadyBadge"
+		badge.AnchorPoint = Vector2.new(1, 0)
+		badge.Position = UDim2.new(1, -4, 0, 4)
+		badge.Size = UDim2.fromOffset(46, 18)
+		badge.BackgroundColor3 = Config.Palette.Lime
+		badge.Font = Enum.Font.FredokaOne
+		badge.TextSize = 11
+		badge.TextColor3 = Config.Palette.Ink
+		badge.Text = "READY"
+		badge.Visible = false
+		badge.ZIndex = 3
+		badge.Parent = rewardsBtn
+		local bCorner = Instance.new("UICorner")
+		bCorner.CornerRadius = UDim.new(0, 6)
+		bCorner.Parent = badge
+	end
+
+	if not gui:FindFirstChild("MultiplierDisplay") then
+		local mult = Instance.new("Frame")
+		mult.Name = "MultiplierDisplay"
+		mult.AnchorPoint = Vector2.new(1, 1)
+		mult.Position = UDim2.new(1, -16, 1, -72)
+		mult.Size = UDim2.fromOffset(204, 34)
+		mult.BackgroundColor3 = Config.UI.Panel
+		mult.BorderSizePixel = 0
+		mult.Parent = gui
+
+		local mCorner = Instance.new("UICorner")
+		mCorner.CornerRadius = UDim.new(0, 10)
+		mCorner.Parent = mult
+		local mStroke = Instance.new("UIStroke")
+		mStroke.Color = Config.UI.Frame
+		mStroke.Thickness = 2
+		mStroke.Parent = mult
+		local mFit = Instance.new("UIScale")
+		mFit.Name = "Fit"
+		mFit.Parent = mult
+
+		local luckLbl = Instance.new("TextLabel")
+		luckLbl.Name = "LuckLabel"
+		luckLbl.BackgroundTransparency = 1
+		luckLbl.Position = UDim2.fromOffset(8, 0)
+		luckLbl.Size = UDim2.new(0.5, -10, 1, 0)
+		luckLbl.Font = Enum.Font.FredokaOne
+		luckLbl.TextSize = 14
+		luckLbl.TextColor3 = Color3.fromHex("77EA60")
+		luckLbl.Text = "LUCK 1.00x"
+		luckLbl.Parent = mult
+
+		local cashLbl = Instance.new("TextLabel")
+		cashLbl.Name = "CashLabel"
+		cashLbl.BackgroundTransparency = 1
+		cashLbl.Position = UDim2.new(0.5, 2, 0, 0)
+		cashLbl.Size = UDim2.new(0.5, -10, 1, 0)
+		cashLbl.Font = Enum.Font.FredokaOne
+		cashLbl.TextSize = 14
+		cashLbl.TextColor3 = Config.UI.Text
+		cashLbl.Text = "CASH 1.00x"
+		cashLbl.Parent = mult
+	end
+
+	if not gui:FindFirstChild("UpgradesPanel") then
+		local upPanel = Instance.new("Frame")
+		upPanel.Name = "UpgradesPanel"
+		local _, content = stylePanelFrame(upPanel, "UPGRADES", "Permanent Stand & Farm Upgrades", 402)
+		local list = Instance.new("UIListLayout")
+		list.Padding = UDim.new(0, 8)
+		list.SortOrder = Enum.SortOrder.LayoutOrder
+		list.Parent = content
+		upPanel.Parent = gui
+	end
+
+	if not gui:FindFirstChild("RewardsPanel") then
+		local rwPanel = Instance.new("Frame")
+		rwPanel.Name = "RewardsPanel"
+		local header, content = stylePanelFrame(rwPanel, "PLAYTIME REWARDS", "Stay in the server to unlock all 12 gifts", 376)
+
+		local claimAll = Instance.new("TextButton")
+		claimAll.Name = "ClaimAllButton"
+		claimAll.AnchorPoint = Vector2.new(1, 0.5)
+		claimAll.Position = UDim2.new(1, -56, 0.5, 0)
+		claimAll.Size = UDim2.fromOffset(104, 32)
+		claimAll.BackgroundColor3 = Config.Palette.GoldBright
+		claimAll.Font = Enum.Font.FredokaOne
+		claimAll.TextSize = 15
+		claimAll.TextColor3 = Config.Palette.Ink
+		claimAll.Text = "Claim All"
+		claimAll.Parent = header
+		local caCorner = Instance.new("UICorner")
+		caCorner.CornerRadius = UDim.new(0, 8)
+		caCorner.Parent = claimAll
+
+		local grid = Instance.new("UIGridLayout")
+		grid.CellSize = UDim2.fromOffset(134, 84)
+		grid.CellPadding = UDim2.fromOffset(8, 8)
+		grid.SortOrder = Enum.SortOrder.LayoutOrder
+		grid.Parent = content
+		rwPanel.Parent = gui
+	end
+
+	if not gui:FindFirstChild("ToastBanner") then
+		local toast = Instance.new("Frame")
+		toast.Name = "ToastBanner"
+		toast.AnchorPoint = Vector2.new(0.5, 0)
+		toast.Position = UDim2.new(0.5, 0, 0, 74)
+		toast.Size = UDim2.fromOffset(440, 38)
+		toast.BackgroundColor3 = Config.UI.Panel
+		toast.BorderSizePixel = 0
+		toast.Visible = false
+		toast.ZIndex = 20
+		toast.Parent = gui
+		local tCorner = Instance.new("UICorner")
+		tCorner.CornerRadius = UDim.new(0, 10)
+		tCorner.Parent = toast
+		local tStroke = Instance.new("UIStroke")
+		tStroke.Color = Config.UI.Frame
+		tStroke.Thickness = 2
+		tStroke.Parent = toast
+		local tLabel = Instance.new("TextLabel")
+		tLabel.Name = "Message"
+		tLabel.BackgroundTransparency = 1
+		tLabel.Position = UDim2.fromOffset(12, 0)
+		tLabel.Size = UDim2.new(1, -24, 1, 0)
+		tLabel.Font = Enum.Font.FredokaOne
+		tLabel.TextSize = 16
+		tLabel.TextColor3 = Config.UI.Text
+		tLabel.Text = ""
+		tLabel.TextTruncate = Enum.TextTruncate.AtEnd
+		tLabel.Parent = toast
+	end
+
+	return upgradesBtn, rewardsBtn
+end
+
 local function wire(gui: ScreenGui)
+	buildExtraUI(gui)
 	fitToScreen(gui)
 	local remotes = ReplicatedStorage:WaitForChild("Remotes")
 	local teleport = remotes:WaitForChild("Teleport") :: RemoteEvent
@@ -407,6 +723,243 @@ local function wire(gui: ScreenGui)
 	-- Cash display follows leaderstats.Cash
 	local cashDisplay = gui:FindFirstChild("CashDisplay")
 	local amount = cashDisplay and cashDisplay:FindFirstChild("Amount") :: TextLabel?
+	local multDisplay = gui:FindFirstChild("MultiplierDisplay")
+	local luckLabel = multDisplay and multDisplay:FindFirstChild("LuckLabel") :: TextLabel?
+	local cashMultLabel = multDisplay and multDisplay:FindFirstChild("CashLabel") :: TextLabel?
+
+	local function updateMultipliers()
+		if luckLabel then
+			local l = player:GetAttribute("LuckMult") or 1
+			luckLabel.Text = string.format("LUCK %.2fx", l)
+		end
+		if cashMultLabel then
+			local c = player:GetAttribute("CashMult") or 1
+			cashMultLabel.Text = string.format("CASH %.2fx", c)
+		end
+	end
+	player:GetAttributeChangedSignal("LuckMult"):Connect(updateMultipliers)
+	player:GetAttributeChangedSignal("CashMult"):Connect(updateMultipliers)
+	updateMultipliers()
+
+	-- Toast banner for server notifications
+	local toast = gui:FindFirstChild("ToastBanner") :: Frame?
+	local toastMsg = toast and toast:FindFirstChild("Message") :: TextLabel?
+	local toastToken = 0
+	local farmRemote = ReplicatedStorage:WaitForChild("Farm") :: RemoteEvent
+	farmRemote.OnClientEvent:Connect(function(msg)
+		if type(msg) ~= "string" or msg == "OpenLab" or not toast or not toastMsg then
+			return
+		end
+		toastToken += 1
+		local myToken = toastToken
+		toastMsg.Text = msg
+		toast.Visible = true
+		task.delay(3.2, function()
+			if toastToken == myToken and toast.Parent then
+				toast.Visible = false
+			end
+		end)
+	end)
+
+	-- Upgrades panel
+	local upPanel = gui:FindFirstChild("UpgradesPanel") :: Frame?
+	local upContent = upPanel and upPanel:FindFirstChild("Content") :: ScrollingFrame?
+	local upRows: { { id: string, title: TextLabel, desc: TextLabel, btn: TextButton } } = {}
+	if upContent then
+		for order, track in Upgrades.Tracks do
+			local row = Instance.new("Frame")
+			row.Name = "Upgrade_" .. track.id
+			row.LayoutOrder = order
+			row.Size = UDim2.new(1, -10, 0, 54)
+			row.BackgroundColor3 = Color3.fromRGB(28, 22, 48)
+			row.BorderSizePixel = 0
+			row.Parent = upContent
+			local rCorner = Instance.new("UICorner")
+			rCorner.CornerRadius = UDim.new(0, 10)
+			rCorner.Parent = row
+			local rStroke = Instance.new("UIStroke")
+			rStroke.Color = Color3.fromHex(track.color)
+			rStroke.Thickness = 1.5
+			rStroke.Parent = row
+
+			local icon = Instance.new("ImageLabel")
+			icon.BackgroundTransparency = 1
+			icon.Position = UDim2.fromOffset(10, 9)
+			icon.Size = UDim2.fromOffset(36, 36)
+			icon.Image = track.icon
+			icon.ScaleType = Enum.ScaleType.Fit
+			icon.Parent = row
+
+			local titleLbl = Instance.new("TextLabel")
+			titleLbl.BackgroundTransparency = 1
+			titleLbl.Position = UDim2.fromOffset(56, 6)
+			titleLbl.Size = UDim2.new(1, -192, 0, 22)
+			titleLbl.Font = Enum.Font.FredokaOne
+			titleLbl.TextSize = 17
+			titleLbl.TextXAlignment = Enum.TextXAlignment.Left
+			titleLbl.TextColor3 = Config.Palette.OffWhite
+			titleLbl.Text = track.name
+			titleLbl.Parent = row
+
+			local descLbl = Instance.new("TextLabel")
+			descLbl.BackgroundTransparency = 1
+			descLbl.Position = UDim2.fromOffset(56, 28)
+			descLbl.Size = UDim2.new(1, -192, 0, 18)
+			descLbl.Font = Enum.Font.FredokaOne
+			descLbl.TextSize = 13
+			descLbl.TextXAlignment = Enum.TextXAlignment.Left
+			descLbl.TextColor3 = Color3.fromHex(track.color)
+			descLbl.Text = track.desc
+			descLbl.Parent = row
+
+			local buyBtn = Instance.new("TextButton")
+			buyBtn.Name = "BuyButton"
+			buyBtn.AnchorPoint = Vector2.new(1, 0.5)
+			buyBtn.Position = UDim2.new(1, -10, 0.5, 0)
+			buyBtn.Size = UDim2.fromOffset(118, 36)
+			buyBtn.BackgroundColor3 = Config.Palette.GoldBright
+			buyBtn.Font = Enum.Font.FredokaOne
+			buyBtn.TextSize = 16
+			buyBtn.TextColor3 = Config.Palette.Ink
+			buyBtn.Text = Upgrades.formatCash(track.baseCost)
+			buyBtn.Parent = row
+			local bCorner = Instance.new("UICorner")
+			bCorner.CornerRadius = UDim.new(0, 8)
+			bCorner.Parent = buyBtn
+
+			hoverBounce(buyBtn)
+			buyBtn.Activated:Connect(function()
+				farmRemote:FireServer("BuyUpgrade", track.id)
+			end)
+			table.insert(upRows, { id = track.id, title = titleLbl, desc = descLbl, btn = buyBtn })
+		end
+	end
+
+	local function refreshUpgrades(cashVal: number)
+		for _, item in upRows do
+			local track = Upgrades.ById[item.id]
+			local lvl = player:GetAttribute("Upgrade_" .. item.id) or 0
+			item.title.Text = string.format("%s  •  Lv. %d/%d", track.name, lvl, track.maxLevel)
+			item.desc.Text = track.desc
+			local cost = Upgrades.cost(item.id, lvl)
+			if not cost then
+				item.btn.Text = "MAX"
+				item.btn.BackgroundColor3 = Color3.fromRGB(90, 96, 120)
+			else
+				item.btn.Text = Upgrades.formatCash(cost)
+				item.btn.BackgroundColor3 = if cashVal >= cost then Config.Palette.Lime else Config.Palette.GoldBright
+			end
+		end
+	end
+	for _, track in Upgrades.Tracks do
+		player:GetAttributeChangedSignal("Upgrade_" .. track.id):Connect(function()
+			local ls = player:FindFirstChild("leaderstats")
+			local c = ls and ls:FindFirstChild("Cash") :: IntValue?
+			refreshUpgrades(c and c.Value or 0)
+		end)
+	end
+
+	-- Playtime Rewards panel
+	local rwPanel = gui:FindFirstChild("RewardsPanel") :: Frame?
+	local rwContent = rwPanel and rwPanel:FindFirstChild("Content") :: ScrollingFrame?
+	local rewardsBtn = gui:FindFirstChild("LeftMenu") and gui.LeftMenu:FindFirstChild("RewardsButton")
+	local readyBadge = rewardsBtn and rewardsBtn:FindFirstChild("ReadyBadge") :: TextLabel?
+	local rwCards: { { reward: any, card: TextButton, status: TextLabel } } = {}
+	if rwPanel then
+		local claimAll = rwPanel:FindFirstChild("ClaimAllButton", true) :: TextButton?
+		if claimAll then
+			hoverBounce(claimAll)
+			claimAll.Activated:Connect(function()
+				farmRemote:FireServer("ClaimAllRewards")
+			end)
+		end
+	end
+	if rwContent then
+		for order, reward in Upgrades.Rewards do
+			local card = Instance.new("TextButton")
+			card.Name = "Gift_" .. reward.id
+			card.LayoutOrder = order
+			card.BackgroundColor3 = Color3.fromRGB(30, 22, 52)
+			card.BorderSizePixel = 0
+			card.Text = ""
+			card.AutoButtonColor = true
+			card.Parent = rwContent
+			local cCorner = Instance.new("UICorner")
+			cCorner.CornerRadius = UDim.new(0, 10)
+			cCorner.Parent = card
+			local cStroke = Instance.new("UIStroke")
+			cStroke.Color = Color3.fromHex(reward.color)
+			cStroke.Thickness = 2
+			cStroke.Parent = card
+
+			local icon = Instance.new("ImageLabel")
+			icon.BackgroundTransparency = 1
+			icon.Position = UDim2.fromOffset(8, 8)
+			icon.Size = UDim2.fromOffset(28, 28)
+			icon.Image = reward.icon
+			icon.ScaleType = Enum.ScaleType.Fit
+			icon.Parent = card
+
+			local statusLbl = Instance.new("TextLabel")
+			statusLbl.BackgroundTransparency = 1
+			statusLbl.Position = UDim2.fromOffset(40, 8)
+			statusLbl.Size = UDim2.new(1, -46, 0, 24)
+			statusLbl.Font = Enum.Font.FredokaOne
+			statusLbl.TextSize = 14
+			statusLbl.TextXAlignment = Enum.TextXAlignment.Right
+			statusLbl.TextColor3 = Config.Palette.OffWhite
+			statusLbl.Text = Upgrades.formatTime(reward.time)
+			statusLbl.Parent = card
+
+			local titleLbl = Instance.new("TextLabel")
+			titleLbl.BackgroundTransparency = 1
+			titleLbl.AnchorPoint = Vector2.new(0.5, 1)
+			titleLbl.Position = UDim2.new(0.5, 0, 1, -8)
+			titleLbl.Size = UDim2.new(1, -12, 0, 28)
+			titleLbl.Font = Enum.Font.FredokaOne
+			titleLbl.TextSize = 14
+			titleLbl.TextWrapped = true
+			titleLbl.TextColor3 = Color3.fromHex(reward.color)
+			titleLbl.Text = reward.title
+			titleLbl.Parent = card
+
+			hoverBounce(card)
+			card.Activated:Connect(function()
+				farmRemote:FireServer("ClaimReward", reward.id)
+			end)
+			table.insert(rwCards, { reward = reward, card = card, status = statusLbl })
+		end
+	end
+
+	task.spawn(function()
+		while gui.Parent do
+			local start = player:GetAttribute("SessionStart") or workspace:GetServerTimeNow()
+			local elapsed = math.max(0, workspace:GetServerTimeNow() - start)
+			local anyReady = false
+			for _, entry in rwCards do
+				local claimed = player:GetAttribute("RewardClaimed_" .. entry.reward.id) == true
+				if claimed then
+					entry.status.Text = "CLAIMED"
+					entry.status.TextColor3 = Config.UI.Text
+					entry.card.BackgroundColor3 = Color3.fromRGB(24, 34, 28)
+				elseif elapsed >= entry.reward.time then
+					entry.status.Text = "READY!"
+					entry.status.TextColor3 = Config.Palette.Lime
+					entry.card.BackgroundColor3 = Color3.fromRGB(46, 32, 68)
+					anyReady = true
+				else
+					entry.status.Text = Upgrades.formatTime(entry.reward.time - elapsed)
+					entry.status.TextColor3 = Config.Palette.OffWhite
+					entry.card.BackgroundColor3 = Color3.fromRGB(30, 22, 52)
+				end
+			end
+			if readyBadge then
+				readyBadge.Visible = anyReady
+			end
+			task.wait(1)
+		end
+	end)
+
 	task.spawn(function()
 		local leaderstats = player:WaitForChild("leaderstats")
 		local cash = leaderstats:WaitForChild("Cash") :: IntValue
@@ -414,6 +967,7 @@ local function wire(gui: ScreenGui)
 			if amount then
 				amount.Text = "$" .. tostring(cash.Value)
 			end
+			refreshUpgrades(cash.Value)
 		end
 		cash.Changed:Connect(update)
 		update()

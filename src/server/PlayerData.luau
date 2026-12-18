@@ -138,6 +138,7 @@ function PlayerData.pack(s)
 		raw = s.raw or 0,
 		polished = s.polished or 0,
 		held = s.held and {Atlas.sid(s.held.family, s.held.id), s.held.form} or nil,
+		upgrades = s.upgrades or {},
 		rate = rate,
 		seen = os.time(),
 	}
@@ -171,8 +172,16 @@ function PlayerData.unpack(record)
 		bank = count(record.bank, 0),
 		raw = count(record.raw, 0),
 		polished = count(record.polished, 0),
+		upgrades = {},
 		seen = tonumber(record.seen),
 	}
+	if type(record.upgrades) == "table" then
+		for k, v in record.upgrades do
+			if type(k) == "string" then
+				out.upgrades[k] = math.clamp(count(v, 0), 0, 50)
+			end
+		end
+	end
 	if type(record.slots) == "table" then
 		for i = 1, #Atlas.slotPrices do
 			out.slots[i] = record.slots[i] == true

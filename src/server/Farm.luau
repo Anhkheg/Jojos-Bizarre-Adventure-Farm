@@ -3,6 +3,7 @@ local RS = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Atlas = require(RS.Shared.Atlas)
+local Upgrades = require(RS.Shared.Upgrades)
 local Crates = require(script.Parent.Crates)
 local PlayerData = require(script.Parent.PlayerData)
 do -- Configuration self-check: never rebalance, only report.
@@ -91,9 +92,34 @@ local function spend(s, cost, buying)
 	return true
 end
 
+local function syncStats(s)
+	local nowClock = os.clock()
+	local luckBoost = if nowClock < (s.luckBoostUntil or 0) then (s.luckBoost or 0) else 0
+	local cashBoost = if nowClock < (s.cashBoostUntil or 0) then (s.cashBoost or 0) else 0
+	s.luckMult = Upgrades.luckMultiplier(s.upgrades.Luck or 0) + luckBoost
+	s.cashMult = Upgrades.cashMultiplier(s.upgrades.Cash or 0) + cashBoost
+	s.rollMult = Upgrades.rollMultiplier(s.upgrades.RollSpeed or 0)
+	s.polishMult = Upgrades.polishMultiplier(s.upgrades.PolishSpeed or 0)
+	local walkSpeed = Upgrades.walkSpeed(s.upgrades.WalkSpeed or 0)
+
+	s.owner:SetAttribute("LuckMult", s.luckMult)
+	s.owner:SetAttribute("CashMult", s.cashMult)
+	s.owner:SetAttribute("RollMult", s.rollMult)
+	s.owner:SetAttribute("PolishMult", s.polishMult)
+	s.owner:SetAttribute("WalkSpeedVal", walkSpeed)
+	for _, track in Upgrades.Tracks do
+		s.owner:SetAttribute("Upgrade_" .. track.id, s.upgrades[track.id] or 0)
+	end
+	local char = s.owner.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if hum then
+		hum.WalkSpeed = walkSpeed
+	end
+end
+
 -- The conveyor displays the selected tier only. No random outcome exists before payment.
 local function offer(s)
-	s.ready = now() + 1.25
+	s.ready = now() + 1.25 * (s.rollMult or 1)
 	s.station:SetAttribute("Family", s.tier)
 	s.station:SetAttribute("Form", nil)
 	s.station:SetAttribute("Arrival", s.ready)
@@ -286,7 +312,7 @@ local function activate(s, action, index)
 		local tier = Atlas.parts[s.tier]
 		if not spend(s,tier.roll,"Arrow") then return end
 		local id = rng:NextInteger(1,#tier[3])
-		local form = Atlas.mutation.roll(rng)
+		local form = Atlas.mutation.roll(rng, s.luckMult)
 		s.held = {family=s.tier, id=id, form=form}
 		s.owner:SetAttribute("ArrowForm",form)
 		s.owner:SetAttribute("ArrowFamily",s.tier)
@@ -408,6 +434,13 @@ local function restore(s, d)
 		s.owner:SetAttribute("ArrowFamily", d.held.family)
 		s.station:SetAttribute("Held", true)
 	end
+	if type(d.upgrades) == "table" then
+		for k, v in d.upgrades do
+			if Upgrades.ById[k] then
+				s.upgrades[k] = math.clamp(v, 0, Upgrades.ById[k].maxLevel)
+			end
+		end
+	end
 	s.bank = d.bank
 	local rate = 0
 	for _, slot in s.slots do
@@ -417,6 +450,8 @@ local function restore(s, d)
 	s.bank += earned
 	if d.raw + d.polished > 0 then task.defer(Crates.restore, s, d.raw, d.polished) end
 	if earned > 0 then
+		s.owner:SetAttribute("OfflineCash", earned)
+		s.owner:SetAttribute("OfflineAway", away)
 		task.delay(4, function()
 			if sessions[s.owner] ~= s then return end
 			tell(s, string.format("Welcome back! Your Stands earned $%d in %s away • Collect it from your crate", earned, duration(away)))
@@ -481,8 +516,19 @@ function Farm.attach(player, plot)
 		return
 	end
 	local s = {owner=player, cash=player.leaderstats.Cash, book=book, ownedFolder=ownedFolder, station=a, slots={}, owned={},
+		upgrades={}, claimedRewards={}, sessionStart=now(), luckBoost=0, luckBoostUntil=0, cashBoost=0, cashBoostUntil=0,
 		bank=0, level=1, tier=1, last=0, connections={}, saving=record ~= nil}
 	sessions[player] = s
+	player:SetAttribute("SessionStart", s.sessionStart)
+	for _, reward in Upgrades.Rewards do
+		player:SetAttribute("RewardClaimed_" .. reward.id, nil)
+	end
+	table.insert(s.connections, player.CharacterAdded:Connect(function(char)
+		local hum = char:WaitForChild("Humanoid", 10)
+		if hum and hum:IsA("Humanoid") and sessions[player] == s then
+			hum.WalkSpeed = Upgrades.walkSpeed(s.upgrades.WalkSpeed or 0)
+		end
+	end))
 	Crates.attach(s)
 	s.cash.Value = Atlas.starter
 	for i=1,10 do
@@ -497,6 +543,7 @@ function Farm.attach(player, plot)
 		end)
 	end
 	grantStudioPreview(s)
+	syncStats(s)
 	task.spawn(function()
 		while sessions[player] == s do
 			task.wait(PlayerData.AUTOSAVE)
@@ -519,6 +566,12 @@ function Farm.attach(player, plot)
 			task.wait(.2)
 			if sessions[player] ~= s then break end
 			local t = now()
+			local nowClock = os.clock()
+			if (s.luckBoost > 0 and nowClock >= s.luckBoostUntil) or (s.cashBoost > 0 and nowClock >= s.cashBoostUntil) then
+				if nowClock >= s.luckBoostUntil then s.luckBoost = 0 end
+				if nowClock >= s.cashBoostUntil then s.cashBoost = 0 end
+				syncStats(s)
+			end
 			local dirty = not s.held and not a.Offer.Purchase.Enabled and t >= s.ready
 			for _,slot in s.slots do
 				if slot.unit and not slot.pad.StandAnchor.Label.Enabled and t >= slot.nextBox - Atlas.period then dirty = true end
@@ -578,8 +631,76 @@ function Farm.detach(player)
 	end
 end
 
+local function grantReward(s, reward)
+	s.claimedRewards[reward.id] = true
+	s.owner:SetAttribute("RewardClaimed_" .. reward.id, true)
+	local nowClock = os.clock()
+	if reward.kind == "Cash" then
+		s.cash.Value += reward.amount
+	elseif reward.kind == "LuckBoost" then
+		s.luckBoost = math.max(s.luckBoost or 0, reward.amount)
+		s.luckBoostUntil = math.max(s.luckBoostUntil or 0, nowClock) + reward.duration
+	elseif reward.kind == "CashBoost" then
+		s.cashBoost = math.max(s.cashBoost or 0, reward.amount)
+		s.cashBoostUntil = math.max(s.cashBoostUntil or 0, nowClock) + reward.duration
+	elseif reward.kind == "Requiem" then
+		s.cash.Value += reward.amount
+		s.luckBoost = math.max(s.luckBoost or 0, reward.luck)
+		s.luckBoostUntil = math.max(s.luckBoostUntil or 0, nowClock) + reward.duration
+		s.cashBoost = math.max(s.cashBoost or 0, reward.cash)
+		s.cashBoostUntil = math.max(s.cashBoostUntil or 0, nowClock) + reward.duration
+	end
+end
+
 remote.OnServerEvent:Connect(function(player, action, index)
-	if action == "EquipUnit" and typeof(index) == "number" and index % 1 == 0 then Farm.use(player, action, index) end
+	if action == "EquipUnit" and typeof(index) == "number" and index % 1 == 0 then
+		Farm.use(player, action, index)
+		return
+	end
+	local s = sessions[player]
+	if not s then return end
+	if action == "BuyUpgrade" and typeof(index) == "string" then
+		local track = Upgrades.ById[index]
+		if not track then return end
+		local lvl = s.upgrades[index] or 0
+		local cost = Upgrades.cost(index, lvl)
+		if not cost then
+			tell(s, track.name .. " is already MAX level")
+			return
+		end
+		if not spend(s, cost, "Upgrade") then return end
+		s.upgrades[index] = lvl + 1
+		syncStats(s)
+		update(s)
+		tell(s, "UPGRADED " .. track.name .. " Lv. " .. (lvl + 1))
+	elseif action == "ClaimReward" and typeof(index) == "number" and index % 1 == 0 then
+		local reward = Upgrades.Rewards[index]
+		if not reward or s.claimedRewards[reward.id] then return end
+		if now() - s.sessionStart < reward.time then
+			tell(s, "Playtime gift not ready yet")
+			return
+		end
+		grantReward(s, reward)
+		syncStats(s)
+		update(s)
+		tell(s, "CLAIMED Gift #" .. reward.id .. ": " .. reward.title)
+	elseif action == "ClaimAllRewards" then
+		local claimed = 0
+		local elapsed = now() - s.sessionStart
+		for _, reward in Upgrades.Rewards do
+			if not s.claimedRewards[reward.id] and elapsed >= reward.time then
+				grantReward(s, reward)
+				claimed += 1
+			end
+		end
+		if claimed > 0 then
+			syncStats(s)
+			update(s)
+			tell(s, string.format("CLAIMED %d Playtime %s!", claimed, claimed == 1 and "Gift" or "Gifts"))
+		else
+			tell(s, "No playtime gifts ready yet")
+		end
+	end
 end)
 Players.PlayerRemoving:Connect(Farm.detach)
 game:BindToClose(function()
